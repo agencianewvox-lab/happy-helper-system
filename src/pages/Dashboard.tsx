@@ -22,6 +22,9 @@ import { BirthdayAlerts } from "@/components/BirthdayAlerts";
 import { calculateSlaStatus } from "@/lib/clientMonitoring";
 import { ArchivedClients } from "@/components/ArchivedClients";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { managerDirectory } from "@/lib/manager-directory";
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -41,30 +44,36 @@ export default function Dashboard() {
 
   const getGroupSlaStatus = (grupo: Grupo) => calculateSlaStatus(grupo.actionable_waiting_since);
 
-  // Extract unique gestors for admin filter
-  const availableGestors = useMemo(() => {
-    const gestors = new Set<string>();
-    allGrupos.forEach(g => { if (g.gestor_responsavel) gestors.add(g.gestor_responsavel); });
-    return [...gestors].sort();
-  }, [allGrupos]);
+  const roster = useQuery({
+    queryKey: ["dashboard-manager-roster", profile?.user_id],
+    enabled: !profileLoading && isAdmin,
+    queryFn: async () => {
+      const result = await supabase.from("profiles").select("user_id,full_name");
+      if (result.error) throw result.error;
+      return result.data;
+    },
+  });
+  const directory = useMemo(() => managerDirectory(allGrupos, roster.data || []), [allGrupos, roster.data]);
+  const availableGestors = directory.options;
+  const selectedGestorLabel = availableGestors.find(g => g.value === gestorFilterOverride)?.label;
 
   const roleGrupos = useMemo(() => {
     if (profileLoading) return [];
     let base = grupos; // Server RLS scopes the portfolio by user ID.
     if (isAdmin && gestorFilterOverride) {
-      base = base.filter(g => g.gestor_responsavel === gestorFilterOverride);
+      base = base.filter(g => directory.keyFor(g) === gestorFilterOverride);
     }
     return base;
-  }, [grupos, isAdmin, gestorFilterOverride, profileLoading]);
+  }, [grupos, isAdmin, gestorFilterOverride, profileLoading, directory]);
 
   const roleAllGrupos = useMemo(() => {
     if (profileLoading) return [];
     let base = allGrupos;
     if (isAdmin && gestorFilterOverride) {
-      base = base.filter(g => g.gestor_responsavel === gestorFilterOverride);
+      base = base.filter(g => directory.keyFor(g) === gestorFilterOverride);
     }
     return base;
-  }, [allGrupos, isAdmin, gestorFilterOverride, profileLoading]);
+  }, [allGrupos, isAdmin, gestorFilterOverride, profileLoading, directory]);
 
   // Sound alert for pending demands
   const pendingCount = useMemo(
@@ -275,14 +284,14 @@ export default function Dashboard() {
                 value={gestorFilterOverride || "all"}
                 onValueChange={(v) => setGestorFilterOverride(v === "all" ? null : v)}
               >
-                <SelectTrigger className="w-[180px] h-8 text-xs">
+                <SelectTrigger aria-label="Filtrar por gestor" className="w-[180px] h-8 text-xs">
                   <Filter className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                   <SelectValue placeholder="Gestor" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos os gestores</SelectItem>
                   {availableGestors.map((g) => (
-                    <SelectItem key={g} value={g}>{g}</SelectItem>
+                    <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -291,7 +300,7 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             {gestorFilterOverride && (
               <Badge variant="outline" className="text-xs cursor-pointer" onClick={() => setGestorFilterOverride(null)}>
-                {gestorFilterOverride} ✕
+                {selectedGestorLabel || "Gestor selecionado"} ✕
               </Badge>
             )}
             {metricFilter && (
