@@ -1,8 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.97.0";
 import { eventRowId, incomingMessage } from "../_shared/incoming-message.ts";
-
-// User approved preserving this connection and changing ONLY its Panel forwarding target.
-const INSTANCE = "voxi_executivo_d13a86fd";
+import { LEGACY_WHATSAPP_INSTANCE, PANEL_WHATSAPP_INSTANCE } from "../_shared/panel-evolution.ts";
 const reply = (value: unknown, status = 200) =>
   Response.json(value, { status });
 async function matchesSecret(supplied: unknown, expected: string) {
@@ -15,7 +13,7 @@ async function matchesSecret(supplied: unknown, expected: string) {
     0,
   ) === 0;
 }
-let credentialCache: { hash: string; until: number } | null = null;
+const credentialCache = new Map<string, { hash: string; until: number }>();
 async function verifiedProviderKey(body: any, db: any) {
   if (
     await matchesSecret(body?.apikey, Deno.env.get("EVOLUTION_API_KEY") || "")
@@ -23,12 +21,16 @@ async function verifiedProviderKey(body: any, db: any) {
   if (
     typeof body?.apikey !== "string" || !body.apikey || body.apikey.length > 512
   ) return false;
-  if (!credentialCache || credentialCache.until < Date.now()) {
+  const configKey = body.instance === PANEL_WHATSAPP_INSTANCE
+    ? "panel_official_whatsapp_key_sha256" : "evolution_webhook_key_sha256";
+  let credential = credentialCache.get(configKey);
+  if (!credential || credential.until < Date.now()) {
     const { data, error } = await db.from("system_configs").select(
       "config_value",
-    ).eq("config_key", "evolution_webhook_key_sha256").maybeSingle();
+    ).eq("config_key", configKey).maybeSingle();
     if (error || !/^[a-f0-9]{64}$/.test(data?.config_value || "")) return false;
-    credentialCache = { hash: data.config_value, until: Date.now() + 60000 };
+    credential = { hash: data.config_value, until: Date.now() + 60000 };
+    credentialCache.set(configKey, credential);
   }
   const digest = new Uint8Array(
     await crypto.subtle.digest(
@@ -38,7 +40,7 @@ async function verifiedProviderKey(body: any, db: any) {
   );
   const actual = Array.from(digest, (n) => n.toString(16).padStart(2, "0"))
     .join("");
-  return await matchesSecret(actual, credentialCache.hash);
+  return await matchesSecret(actual, credential.hash);
 }
 Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
@@ -56,7 +58,7 @@ Deno.serve(async (req) => {
     } catch {
       return reply({ error: "invalid_json" }, 400);
     }
-    if (body?.instance !== INSTANCE) {
+    if (![PANEL_WHATSAPP_INSTANCE, LEGACY_WHATSAPP_INSTANCE].includes(body?.instance)) {
       return reply({ error: "wrong_instance" }, 403);
     }
     const db = createClient(
@@ -92,7 +94,7 @@ Deno.serve(async (req) => {
     if (previousError) throw new Error("duplicate_lookup_failed");
     if (previous) return reply({ ok: true, duplicate: true });
     const rowId = await eventRowId(
-      INSTANCE,
+      body.instance,
       incoming.row.group_id,
       incoming.providerId,
     );

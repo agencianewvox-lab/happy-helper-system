@@ -26,10 +26,13 @@ describe("independent Supabase migration contract",()=>{
   expect(worker).toContain("delivery_requires_review");
   expect(worker).toContain('onConflict:"job_key",ignoreDuplicates:true');
  });
- it("preserves the approved shared instance without modifying its webhook",()=>{
+ it("uses the official instance for the central connection and protects pairing",()=>{
   const whatsapp=source("supabase/functions/whatsapp/index.ts");
-  expect(whatsapp).toContain("voxi_executivo_d13a86fd");
-  expect(whatsapp).toContain("approvedRelay");
+  const config=source("supabase/functions/_shared/panel-evolution.ts");
+  expect(config).toContain('PANEL_WHATSAPP_INSTANCE = "financeiro new vox"');
+  expect(whatsapp).toContain("PANEL_WHATSAPP_INSTANCE as INSTANCE");
+  expect(whatsapp).toContain("|| reconnect) && !profile.is_master");
+  expect(whatsapp).toContain("evolution('/instance/connect'");
   expect(whatsapp).not.toContain("/webhook/set");
  });
 });

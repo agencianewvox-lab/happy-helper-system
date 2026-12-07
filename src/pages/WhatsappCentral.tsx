@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Smartphone, RefreshCw, ShieldCheck, Activity, MessageSquare, ArrowDownToLine, AlertTriangle, Loader2 } from 'lucide-react';
+import { Smartphone, RefreshCw, ShieldCheck, Activity, MessageSquare, ArrowDownToLine, AlertTriangle, Loader2, QrCode } from 'lucide-react';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
 import { useAuth } from '@/hooks/useAuth';
@@ -22,11 +23,37 @@ function date(value: string | null) { return value ? new Date(value).toLocaleStr
 export default function WhatsappCentral() {
   const { isMaster, isAdmin, loading } = useProfile();
   const { signOut } = useAuth();
-  const status = useQuery({ queryKey: ['whatsapp-central'], queryFn: () => whatsappRequest<Status>(), enabled: !loading && isMaster, staleTime: 0, refetchInterval: 60000, retry: false });
+  const [qr, setQr] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
+  const status = useQuery({ queryKey: ['whatsapp-central'], queryFn: () => whatsappRequest<Status>(), enabled: !loading && isMaster, staleTime: 0, refetchInterval: query => qr && query.state.data?.connection !== 'open' ? 5000 : 60000, retry: false });
+  const connected = status.data?.connection === 'open';
+  useEffect(() => {
+    if (!qr) return;
+    if (connected) {
+      setQr(null);
+      return;
+    }
+    const expiry = window.setTimeout(() => setQr(null), 60000);
+    return () => window.clearTimeout(expiry);
+  }, [connected, qr]);
+  async function requestQr() {
+    setConnectionError('');
+    setConnecting(true);
+    setQr(null);
+    try {
+      const result = await whatsappRequest<{ connected: boolean; qr: string | null }>(undefined, 'connect');
+      if (result.connected) await status.refetch();
+      else setQr(result.qr);
+    } catch (error) {
+      setConnectionError(error instanceof Error ? error.message : 'Falha ao gerar QR.');
+    } finally {
+      setConnecting(false);
+    }
+  }
   if (loading) return <div role="status" className="p-12">Verificando acesso…</div>;
   if (!isMaster) return <Navigate to="/" replace />;
   const data = status.data;
-  const connected = data?.connection === 'open';
   const receiving = data?.reception.available && (data.reception.messages24h ?? 0) > 0;
   const webhookReady = !!(data?.webhook.checked && data.webhook.enabled && data.webhook.targetMatches && data.webhook.messagesEventEnabled);
   return <SidebarProvider><div className="min-h-screen flex w-full bg-background">
@@ -38,10 +65,20 @@ export default function WhatsappCentral() {
       {status.error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200 mb-6"><strong>Não foi possível atualizar o diagnóstico.</strong><p className="text-sm mt-1">{status.error.message}</p></div>}
       {data && <>
         <div className="grid md:grid-cols-3 gap-4">
-          <StatusCard icon={Smartphone} title="Conexão do telefone" value={connected ? 'Conectado' : data.connection === 'unavailable' ? 'Consulta indisponível' : 'Desconectado'} detail="Estado consultado diretamente na Evolution." good={connected} />
+          <StatusCard icon={Smartphone} title="Conexão do telefone" value={connected ? 'Conectado' : data.connection === 'unavailable' || data.connection === 'unknown' ? 'Consulta indisponível' : data.connection === 'connecting' ? 'Aguardando conexão' : 'Desconectado'} detail={`Instância oficial · ${data.instance}`} good={connected} />
           <StatusCard icon={ArrowDownToLine} title="Mensagens no painel" value={!data.reception.available ? 'Consulta indisponível' : receiving ? data.reception.messages24h + ' nas últimas 24h' : 'Sem registros recentes'} detail={'Última mensagem: ' + date(data.reception.lastMessageAt)} good={!!receiving} />
           <StatusCard icon={Activity} title="Webhook de eventos" value={!data.webhook.checked ? 'Consulta indisponível' : webhookReady ? 'Destino e evento corretos' : 'Revisar configuração'} detail={!data.webhook.checked ? 'Não foi possível consultar a Evolution.' : `Ativo: ${data.webhook.enabled ? 'sim' : 'não'} · Destino do painel: ${data.webhook.targetMatches ? 'correto' : 'diferente'} · MESSAGES_UPSERT: ${data.webhook.messagesEventEnabled ? 'ativo' : 'ausente'}.`} good={webhookReady} />
         </div>
+        {!connected && data.connection !== 'unavailable' && data.connection !== 'unknown' && (
+          <section className="mt-5 rounded-xl border bg-card p-5" aria-label="Reconexão do WhatsApp">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div><h2 className="font-semibold">Reconectar telefone</h2><p className="mt-1 text-sm text-muted-foreground">No WhatsApp do telefone oficial, abra Aparelhos conectados e selecione Conectar um aparelho.</p></div>
+              <Button onClick={requestQr} disabled={connecting}><QrCode size={16} className="mr-2" />{connecting ? 'Gerando QR…' : qr ? 'Gerar novo QR' : 'Gerar QR de reconexão'}</Button>
+            </div>
+            {connectionError && <p role="alert" className="mt-4 text-sm text-destructive">{connectionError}</p>}
+            {qr && <div role="status" className="mt-5 space-y-3"><img src={qr} alt="QR para reconectar o WhatsApp oficial" width={224} height={224} className="rounded-lg bg-white p-2" /><p className="text-sm text-muted-foreground">Escaneie o QR. A conexão será confirmada automaticamente nesta tela.</p></div>}
+          </section>
+        )}
         {!receiving && <div className="flex gap-3 p-5 mt-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><AlertTriangle size={20} className="shrink-0" /><div><p className="font-medium text-sm">Recebimento ainda precisa de validação</p><p className="text-sm mt-1 leading-relaxed">Se os grupos têm conversas recentes, mas o painel não mostra registros, o encaminhamento de eventos precisa ser corrigido. O estado do telefone, sozinho, não comprova que as mensagens estão chegando.</p></div></div>}
         <section className="mt-8 rounded-2xl border bg-card overflow-hidden">
           <div className="p-6 border-b flex gap-3"><MessageSquare className="text-primary" size={21} /><div><h2 className="font-semibold text-lg">Onboarding dos clientes</h2><p className="text-sm text-muted-foreground mt-1">Escolha o cliente, revise a mensagem e envie. Nenhum envio é feito automaticamente.</p></div></div>

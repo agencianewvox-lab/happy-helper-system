@@ -1,11 +1,11 @@
 import { supabase } from '@/integrations/supabase/client';
 
-export async function whatsappRequest<T>(body?: { group_id: string; message: string }, action?: 'discover-groups'): Promise<T> {
+export async function whatsappRequest<T>(body?: { group_id: string; message: string }, action?: 'discover-groups' | 'connect'): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Sua sessão expirou. Entre novamente.');
   const endpoint = import.meta.env.VITE_SUPABASE_URL + '/functions/v1/whatsapp';
   const response = await fetch(action ? endpoint + '?action=' + action : endpoint, {
-    method: body ? 'POST' : 'GET',
+    method: body || action === 'connect' ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${session.access_token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(45000),

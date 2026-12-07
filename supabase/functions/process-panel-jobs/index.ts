@@ -1,8 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.97.0";
 import { requireMasterOrService, authFailure, authCors } from "../_shared/staff-auth.ts";
 import { sendWhatsApp, lookupTeamPhone } from "../_shared/evolution.ts";
-const INSTANCE = "voxi_executivo_d13a86fd";
-const BASE = "https://bot-evolution-api.1lxz8u.easypanel.host";
+import { EVOLUTION_BASE as BASE, LEGACY_WHATSAPP_INSTANCE, PANEL_WHATSAPP_INSTANCE } from "../_shared/panel-evolution.ts";
 function check(result: any) { if (result.error) throw new Error("database_operation_failed"); return result.data; }
 async function audio(db: any, job: any) {
   const row = check(await db.from("whatsapp_conversas").select("group_id,mensagem,dados_extras").eq("id",job.source_id).single());
@@ -10,10 +9,11 @@ async function audio(db: any, job: any) {
   const registered = check(await db.from("whatsapp_grupos").select("id").eq("group_id",row.group_id).maybeSingle());
   if (!registered) return;
   const metadata = row.dados_extras;
+  const instance = metadata.instance === LEGACY_WHATSAPP_INSTANCE ? LEGACY_WHATSAPP_INSTANCE : PANEL_WHATSAPP_INSTANCE;
   let encoded = metadata.data?.message?.base64;
   if (!encoded) {
     const key = Deno.env.get("EVOLUTION_API_KEY");
-    const response = await fetch(BASE + "/chat/getBase64FromMediaMessage/" + encodeURIComponent(INSTANCE), {
+    const response = await fetch(BASE + "/chat/getBase64FromMediaMessage/" + encodeURIComponent(instance), {
       method:"POST", headers: { apikey:key!, "Content-Type":"application/json" },
       body:JSON.stringify({ message:{key:metadata.data?.key}, convertToMp4:false }), signal:AbortSignal.timeout(20000),
     });

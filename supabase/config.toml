@@ -29,6 +29,10 @@ verify_jwt = false
 [functions.whatsapp]
 verify_jwt = false
 
+# The function verifies the user and requires an active Master profile.
+[functions.whatsapp-history]
+verify_jwt = false
+
 [functions.whatsapp-webhook]
 verify_jwt = false
 

@@ -2,10 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.97.0';
 import { authCors } from '../_shared/staff-auth.ts';
 const database = { url: Deno.env.get('SUPABASE_URL')!, publishableKey: Deno.env.get('SUPABASE_ANON_KEY')! };
 import { discoverGroups, isWhatsappGroupId } from '../_shared/group-discovery.ts';
+import { EVOLUTION_BASE as BASE, PANEL_WHATSAPP_INSTANCE as INSTANCE } from '../_shared/panel-evolution.ts';
 
-const BASE = 'https://bot-evolution-api.1lxz8u.easypanel.host';
-// Shared connection explicitly approved by the owner; never modify its webhook here.
-const INSTANCE = Deno.env.get('EVOLUTION_INSTANCE') || 'voxi_executivo_d13a86fd';
 const names: Record<string, string> = { Murillo: 'Murilo Araújo', Murilo: 'Murilo Araújo', Netto: 'Netto Monge', Neto: 'Netto Monge' };
 export function reply(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { ...authCors, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -21,10 +19,11 @@ export async function handleWhatsapp(request: Request) {
     if (authError || !user) return reply({ error: 'Sessão inválida. Entre novamente.' }, 401);
     const { data: profile, error: profileError } = await db.from('profiles').select('full_name,role,is_master').eq('user_id', user.id).single();
     if (profileError || !profile) return reply({ error: 'Acesso não autorizado.' }, 403);
-    const discovery = request.method === 'GET' && new URL(request.url).searchParams.get('action') === 'discover-groups';
+    const action = new URL(request.url).searchParams.get('action');
+    const discovery = request.method === 'GET' && action === 'discover-groups';
+    const reconnect = request.method === 'POST' && action === 'connect';
     if (discovery && !profile.is_master && !['admin', 'gestor'].includes(profile.role)) return reply({ error: 'Você não tem permissão para cadastrar clientes.' }, 403);
-    if (request.method === 'GET' && !discovery && !profile.is_master) return reply({ error: 'Esta área é exclusiva do Acesso Master.' }, 403);
-    if (!INSTANCE) return reply({ error: 'A instância própria do WhatsApp do Painel ainda precisa ser confirmada e configurada.' }, 503);
+    if (((request.method === 'GET' && !discovery) || reconnect) && !profile.is_master) return reply({ error: 'Esta área é exclusiva do Acesso Master.' }, 403);
     const apiKey = Deno.env.get('EVOLUTION_API_KEY');
     if (!apiKey) return reply({ error: 'A chave da Evolution não está disponível neste deploy. Contate o administrador.' }, 503);
     async function evolution(path: string, body?: unknown, query = '', timeout = 15000) {
@@ -34,6 +33,21 @@ export async function handleWhatsapp(request: Request) {
       });
       if (!response.ok) throw new Error('EVOLUTION_UNAVAILABLE');
       return response.json();
+    }
+    if (reconnect) {
+      try {
+        const state = await evolution('/instance/connectionState');
+        if (state?.instance?.state === 'open') return reply({ connected: true, qr: null });
+        const result = await evolution('/instance/connect', undefined, '', 25000);
+        if (result?.instance?.state === 'open') return reply({ connected: true, qr: null });
+        const qr = result?.base64 ?? result?.qrcode?.base64;
+        if (typeof qr !== 'string' || qr.length > 250000 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(qr)) {
+          return reply({ error: 'A Evolution ainda não disponibilizou o QR. Aguarde alguns segundos e tente novamente.' }, 409);
+        }
+        return reply({ connected: false, qr });
+      } catch {
+        return reply({ error: 'A Evolution não respondeu à solicitação de reconexão. Tente novamente.' }, 502);
+      }
     }
     if (discovery) {
       const [rawGroups, chats, registered] = await Promise.all([

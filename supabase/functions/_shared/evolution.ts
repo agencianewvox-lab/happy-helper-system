@@ -1,8 +1,7 @@
 // Central helper for sending WhatsApp messages via Evolution API.
 // Replaces all previous n8n webhook plumbing.
 
-const EVOLUTION_BASE_URL = "https://bot-evolution-api.1lxz8u.easypanel.host";
-const EVOLUTION_INSTANCE = "voxi_executivo_d13a86fd"; // encoded on-the-fly
+import { EVOLUTION_BASE as EVOLUTION_BASE_URL, PANEL_WHATSAPP_INSTANCE as EVOLUTION_INSTANCE } from "./panel-evolution.ts";
 
 export interface SendResult {
   ok: boolean;

@@ -5,7 +5,7 @@ export default { async fetch(req: Request) {
   if (!["GET","POST","OPTIONS"].includes(req.method)) return new Response(null,{status:405});
   const url = new URL(TARGET);
   const action = new URL(req.url).searchParams.get("action");
-  if(action === "discover-groups") url.searchParams.set("action",action);
+  if(action === "discover-groups" || action === "connect") url.searchParams.set("action",action);
   try {
     const response = await fetch(url,{
       method:req.method,
