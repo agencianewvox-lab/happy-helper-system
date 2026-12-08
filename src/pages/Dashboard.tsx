@@ -53,13 +53,16 @@ export default function Dashboard() {
 
   const roster = useQuery({
     queryKey: ["dashboard-manager-roster", profile?.user_id],
+    staleTime: 15_000,
+    refetchOnMount: true,
     enabled: !profileLoading && isAdmin,
     queryFn: async () => {
-      const result = await supabase.from("profiles").select("user_id,full_name");
+      const result = await supabase.from("profiles").select("user_id,full_name,disabled_at");
       if (result.error) throw result.error;
       return result.data;
     },
   });
+  const inactiveManagers = useMemo(() => new Set((roster.data || []).filter(person => person.disabled_at).map(person => person.user_id)), [roster.data]);
   const directory = useMemo(() => managerDirectory(allGrupos, roster.data || []), [allGrupos, roster.data]);
   const availableGestors = directory.options;
   const selectedGestorLabel = availableGestors.find(g => g.value === gestorFilterOverride)?.label;
@@ -333,7 +336,7 @@ export default function Dashboard() {
         {/* Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {metricFilteredGrupos.map((g) => (
-            <ClientCard key={g.id} grupo={g} onClick={setSelectedGrupo} isMaster={isMaster} messageStatsReady={hasMessageStats} contractSigned={signedIds.has(g.id)} />
+            <ClientCard key={g.id} grupo={g} onClick={setSelectedGrupo} isMaster={isMaster} messageStatsReady={hasMessageStats} contractSigned={signedIds.has(g.id)} managerNeedsReassignment={!!g.manager_user_id && inactiveManagers.has(g.manager_user_id)} />
           ))}
           {clientsLoading && metricFilteredGrupos.length === 0 && Array.from({ length: 4 }, (_, index) => (
             <div key={index} className="h-48 rounded-2xl border border-border/40 bg-card/60 animate-pulse" aria-hidden="true" />

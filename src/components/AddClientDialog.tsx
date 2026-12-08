@@ -21,8 +21,8 @@ const dateLabel = (value: string) => new Date(value).toLocaleDateString("pt-BR")
 export function AddClientDialog() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const roster = useQuery({queryKey:["manager-roster"],queryFn:async()=>{const r=await supabase.from("profiles").select("user_id,full_name,role").in("role",["admin","gestor"]).order("full_name");if(r.error)throw r.error;return r.data;}});
   const [open, setOpen] = useState(false);
+  const roster = useQuery({queryKey:["manager-roster"], enabled: open, staleTime: 15_000, refetchOnMount: true,queryFn:async()=>{const r=await supabase.from("profiles").select("user_id,full_name,role,disabled_at").in("role",["admin","gestor"]).order("full_name");if(r.error)throw r.error;return r.data;}});
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState("whatsapp");
   const [selected, setSelected] = useState<DiscoveredGroup | null>(null);
@@ -58,6 +58,8 @@ export function AddClientDialog() {
     if (saving) return;
     if (!form.nome.trim()) { toast.error("Nome do cliente é obrigatório"); return; }
     if (mode === "whatsapp" && !selected) return;
+    const manager = roster.data?.find(person => person.user_id === form.manager_user_id && !person.disabled_at);
+    if (form.manager_user_id && !manager) { toast.error("Selecione um gestor com acesso ativo."); return; }
     const groupId = form.group_id.trim();
     if (groupId && !isWhatsappGroupId(groupId)) { toast.error("Informe um ID de grupo válido, terminado em @g.us."); return; }
     setSaving(true);
@@ -77,7 +79,7 @@ export function AddClientDialog() {
         group_id: finalGroupId,
         categoria: form.categoria || null,
         manager_user_id: form.manager_user_id || null,
-        gestor_responsavel: roster.data?.find(p=>p.user_id===form.manager_user_id)?.full_name || null,
+        gestor_responsavel: manager?.full_name ?? null,
       });
       if (error?.code === "23505") {
         toast.error("Esse grupo acabou de ser cadastrado. Não foi criado um duplicado.");
@@ -216,7 +218,7 @@ export function AddClientDialog() {
                 <Label htmlFor="new-client-manager">Gestor responsável</Label>
                 <Select value={form.manager_user_id} disabled={saving} onValueChange={(value) => setForm({ ...form, manager_user_id: value })}>
                   <SelectTrigger id="new-client-manager"><SelectValue placeholder="Selecionar gestor" /></SelectTrigger>
-                  <SelectContent>{(roster.data || []).map(p => <SelectItem key={p.user_id} value={p.user_id}>{p.full_name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{(roster.data || []).filter(p => !p.disabled_at).map(p => <SelectItem key={p.user_id} value={p.user_id}>{p.full_name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>

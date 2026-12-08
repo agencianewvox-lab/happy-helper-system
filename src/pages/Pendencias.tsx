@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -62,6 +63,18 @@ const COLUMNS: DemandStatus[] = ["pendente", "fazendo", "feito"];
 export default function Pendencias() {
   const { user } = useAuth();
   const { isAdmin, gestorFilter, profile, loading: profileLoading } = useProfile();
+  const roster = useQuery({
+    queryKey: ["dashboard-manager-roster", profile?.user_id],
+    staleTime: 15_000,
+    refetchOnMount: true,
+    enabled: !!profile?.is_master,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("user_id,full_name,disabled_at");
+      if (error) throw error;
+      return data;
+    },
+  });
+  const inactiveManagers = useMemo(() => new Set((roster.data || []).filter(person => person.disabled_at).map(person => person.user_id)), [roster.data]);
   const [demands, setDemands] = useState<DemandItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
@@ -507,6 +520,9 @@ export default function Pendencias() {
                               </Badge>
                             )}
                           </div>
+                          {profile?.is_master && item.status !== "feito" && !!item.assignedUserId && inactiveManagers.has(item.assignedUserId) && (
+                            <Badge variant="outline" className="text-amber-600 dark:text-amber-400">Reatribuir gestor na ficha do cliente</Badge>
+                          )}
                           <div className="space-y-1.5 text-xs">
                             <p className="text-foreground font-medium leading-relaxed">
                               <AlertTriangle className="w-3 h-3 inline mr-1 text-orange-400" />

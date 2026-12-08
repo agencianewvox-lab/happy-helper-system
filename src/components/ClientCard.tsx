@@ -49,6 +49,7 @@ interface ClientCardProps {
   messageStatsReady?: boolean;
   compact?: boolean;
   contractSigned?: boolean;
+  managerNeedsReassignment?: boolean;
 }
 
 const categoriaConfig: Record<string, { color: string; icon: string }> = {
@@ -142,6 +143,7 @@ export function ClientCard({
   messageStatsReady = true,
   compact,
   contractSigned,
+  managerNeedsReassignment,
 }: ClientCardProps) {
   const catConfig = categoriaConfig[grupo.categoria || ""] || {
     color: "bg-muted",
@@ -277,6 +279,7 @@ export function ClientCard({
             <p className="mt-1 truncate text-xs">
               {grupo.gestor_responsavel || "Gestor não vinculado"}
             </p>
+            {isMaster && managerNeedsReassignment && <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">Reatribuir gestor</p>}
             <div className="mt-2 flex items-center justify-between gap-2">
               <p className="truncate text-sm font-medium">
                 {grupo.plano || "Escopo não detalhado"}

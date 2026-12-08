@@ -18,7 +18,7 @@ interface Profile {
   disabled_at?: string | null;
 }
 
-export function EquipeManager() {
+export function EquipeManager({ onDisabled }: { onDisabled?: () => void } = {}) {
   const { canManageTeam } = useProfile();
   const [roleEdits, setRoleEdits] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
@@ -93,6 +93,7 @@ export function EquipeManager() {
       const { data, error } = await supabase.functions.invoke("create-team-users", { body: { action: "disable", profileId: disableTarget.id } });
       if (error || !data?.ok) throw new Error("Não foi possível confirmar a desativação. Atualize a lista antes de tentar novamente.");
       toast.success("Acesso bloqueado. Relatórios vinculados pausados.");
+      onDisabled?.();
       setDisableTarget(null);
       await fetch();
     } catch (error) {

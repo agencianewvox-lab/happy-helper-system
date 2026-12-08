@@ -280,10 +280,12 @@ function ManagerBinding({
     [error, setError] = useState<string | null>(null);
   const roster = useQuery({
     queryKey: ["manager-roster"],
+    staleTime: 15_000,
+    refetchOnMount: true,
     queryFn: async () => {
       const r = await supabase
         .from("profiles")
-        .select("user_id,full_name,role")
+        .select("user_id,full_name,role,disabled_at")
         .in("role", ["admin", "gestor"])
         .order("full_name");
       if (r.error) throw r.error;
@@ -303,14 +305,14 @@ function ManagerBinding({
           onChange={(e) => setValue(e.target.value)}
         >
           <option value="">Sem gestor vinculado</option>
-          {roster.data?.map((p) => (
-            <option key={p.user_id} value={p.user_id}>
-              {p.full_name}
+          {roster.data?.filter(p => !p.disabled_at || p.user_id === w.managerId).map((p) => (
+            <option key={p.user_id} value={p.user_id} disabled={!!p.disabled_at}>
+              {p.full_name}{p.disabled_at ? " (acesso desativado)" : ""}
             </option>
           ))}
         </select>
         <Button
-          disabled={busy || value === (w.managerId || "")}
+          disabled={busy || value === (w.managerId || "") || (!!value && !roster.data?.some(p => p.user_id === value && !p.disabled_at))}
           onClick={async () => {
             setBusy(true);
             setError(null);
@@ -328,6 +330,9 @@ function ManagerBinding({
           Vincular
         </Button>
       </div>
+      {roster.data?.some(p => p.user_id === w.managerId && p.disabled_at) && (
+        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">O gestor atual foi desativado. Selecione um responsável ativo para reatribuir a carteira.</p>
+      )}
       {!w.managerId && w.legacyManager && (
         <p className="mt-2 text-xs text-amber-500">
           Vínculo antigo “{w.legacyManager}” precisa de conferência. Selecione o

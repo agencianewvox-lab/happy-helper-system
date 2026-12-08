@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useProfile } from "@/hooks/useProfile";
@@ -53,6 +54,7 @@ type TabType = "prompts" | "system" | "equipe" | "automacoes";
 export default function Configuracoes() {
   const { isMaster, profile, loading: profileLoading } = useProfile();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { search } = useLocation();
 
   // Prompts state
@@ -314,7 +316,11 @@ export default function Configuracoes() {
         )}
 
         {/* EQUIPE TAB */}
-        {activeTab === "equipe" && <EquipeManager />}
+        {activeTab === "equipe" && <EquipeManager onDisabled={() => {
+          for (const key of ["dashboard-manager-roster", "manager-roster", "report-bootstrap"]) {
+            void queryClient.invalidateQueries({ queryKey: [key] });
+          }
+        }} />}
         {activeTab === "automacoes" && <AutomationManager />}
       </main>
 
