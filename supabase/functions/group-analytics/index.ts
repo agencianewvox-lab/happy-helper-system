@@ -980,14 +980,20 @@ Deno.serve(async (req) => {
     }
 
     // Fetch grupo info for investimento_ads
-    const { data: gruposData } = await supabase
-      .from("whatsapp_grupos")
-      .select("group_id, investimento_ads, manager_user_id, gestor_responsavel").is("archived_at", null);
+    const [groupResult, ownerResult] = await Promise.all([
+      supabase.from("whatsapp_grupos")
+        .select("group_id, investimento_ads, manager_user_id, gestor_responsavel").is("archived_at", null),
+      supabase.from("profiles").select("user_id").is("disabled_at", null).in("role", ["admin", "gestor"]),
+    ]);
+    if (groupResult.error) throw groupResult.error;
+    // If the roster could not be verified, findings stay as suggestions.
+    const activeOwners = new Set((ownerResult.data || []).map(person => person.user_id));
+    const gruposData = groupResult.data;
     const owners = new Map<string, { id: string; name: string }>();
     const grupoInvestMap = new Map<string, number | null>();
     for (const g of (gruposData || [])) {
       grupoInvestMap.set(g.group_id, g.investimento_ads);
-      if (g.manager_user_id && g.gestor_responsavel) owners.set(g.group_id, { id: g.manager_user_id, name: g.gestor_responsavel });
+      if (g.manager_user_id && g.gestor_responsavel && activeOwners.has(g.manager_user_id)) owners.set(g.group_id, { id: g.manager_user_id, name: g.gestor_responsavel });
     }
 
     // Group conversations by group_id
@@ -1090,13 +1096,18 @@ Deno.serve(async (req) => {
       itemsByGroup.get(item.group_id)!.push(item);
     }
     const validatedByGroup = new Map<string, PendingDemandDetail[]>();
+    const validatedSources = new Set<string>();
     for (const [groupId, items] of itemsByGroup) {
       const validated = postValidate(items, resolvedSet);
+      for (const item of validated) {
+        if (item.source_id) validatedSources.add(JSON.stringify([groupId, item.source_id]));
+      }
       if (validated.length > 0) validatedByGroup.set(groupId, validated.slice(0, 5));
     }
 
     // Only context-verified findings since activation may become work items.
-    const confirmed = reviewOnly ? [] : automaticPendingRows(aiPendingItems, runtime?.activeSince);
+    const verifiedFindings = aiPendingItems.filter(item => validatedSources.has(JSON.stringify([item.group_id, item.source_id])));
+    const confirmed = reviewOnly ? [] : automaticPendingRows(verifiedFindings, runtime?.activeSince);
     if (confirmed.length) {
       const { data: current } = await supabase.rpc("newvox_pending_runtime");
       if (current?.activeSince === runtime.activeSince) {
