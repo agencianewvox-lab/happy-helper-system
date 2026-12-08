@@ -1,3 +1,4 @@
+import { businessMinutesBetween } from "../../supabase/functions/_shared/operational-time";
 const REPORT_KEYWORDS = [
   "relatório diário",
   "relatorio diario",
@@ -113,62 +114,4 @@ export function calculateSlaStatus(
   };
 }
 
-export function businessMinutesBetween(
-  startIso: string,
-  endIso: string,
-  businessStartHour = 8,
-  businessEndHour = 18.5,
-) {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return 0;
-
-  // Shift once to Brasília's current UTC-3 offset; UTC accessors avoid applying the host timezone twice.
-  const toBrt = (date: Date) => new Date(date.getTime() - 3 * 60 * 60 * 1000);
-  const startBrt = toBrt(start);
-  const endBrt = toBrt(end);
-
-  const clamp = (date: Date) => {
-    const cloned = new Date(date);
-    while (cloned.getUTCDay() === 0 || cloned.getUTCDay() === 6) {
-      cloned.setUTCDate(cloned.getUTCDate() + 1);
-      cloned.setUTCHours(Math.floor(businessStartHour), businessStartHour % 1 ? 30 : 0, 0, 0);
-    }
-
-    const hour = cloned.getUTCHours() + cloned.getUTCMinutes() / 60;
-    if (hour < businessStartHour) {
-      cloned.setUTCHours(Math.floor(businessStartHour), businessStartHour % 1 ? 30 : 0, 0, 0);
-    } else if (hour >= businessEndHour) {
-      cloned.setUTCDate(cloned.getUTCDate() + 1);
-      cloned.setUTCHours(Math.floor(businessStartHour), businessStartHour % 1 ? 30 : 0, 0, 0);
-      while (cloned.getUTCDay() === 0 || cloned.getUTCDay() === 6) {
-        cloned.setUTCDate(cloned.getUTCDate() + 1);
-      }
-    }
-
-    return cloned;
-  };
-
-  const current = clamp(startBrt);
-  if (current >= endBrt) return 0;
-
-  let total = 0;
-  while (current < endBrt) {
-    if (current.getUTCDay() !== 0 && current.getUTCDay() !== 6) {
-      const endOfBusiness = new Date(current);
-      endOfBusiness.setUTCHours(Math.floor(businessEndHour), businessEndHour % 1 ? 30 : 0, 0, 0);
-      const sliceEnd = endBrt < endOfBusiness ? endBrt : endOfBusiness;
-      if (sliceEnd > current) {
-        total += (sliceEnd.getTime() - current.getTime()) / 60000;
-      }
-    }
-
-    current.setUTCDate(current.getUTCDate() + 1);
-    current.setUTCHours(Math.floor(businessStartHour), businessStartHour % 1 ? 30 : 0, 0, 0);
-    while (current.getUTCDay() === 0 || current.getUTCDay() === 6) {
-      current.setUTCDate(current.getUTCDate() + 1);
-    }
-  }
-
-  return Math.max(0, Math.round(total));
-}
+export { businessMinutesBetween };

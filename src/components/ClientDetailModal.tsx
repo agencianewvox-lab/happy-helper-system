@@ -33,6 +33,7 @@ import { OnboardingSendDialog } from "@/components/OnboardingSendDialog";
 import { ClientHealthPanel } from "./ClientHealth";
 import { deduplicateMessages } from "@/lib/message-deduplication";
 import { ClientWorkspace } from "@/components/ClientWorkspace";
+import { ClientContracts } from "@/components/ClientContracts";
 import { clientWorkspace } from "@/lib/client-workspace";
 import { useProfile } from "@/hooks/useProfile";
 import { DeleteClientDialog } from "@/components/DeleteClientDialog";
@@ -572,7 +573,9 @@ export function ClientDetailModal({ grupo, open, onClose }: Props) {
           </TabsContent>
 
           {/* Tab: Informações */}
-          <TabsContent value="ficha" className="mt-4"><ClientWorkspace key={grupo.id} clientId={grupo.id} /></TabsContent>
+          <TabsContent value="ficha" className="mt-4"><ClientWorkspace key={grupo.id} clientId={grupo.id} />
+            {isMaster && <ClientContracts key={grupo.id} clientId={grupo.id} />}
+          </TabsContent>
           <TabsContent value="info" className="space-y-4 mt-4">
             {basicItems.map(({ icon: Icon, label, value }) => (
               <div key={label} className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 border border-border/30">
@@ -672,74 +675,27 @@ export function ClientDetailModal({ grupo, open, onClose }: Props) {
                     </div>
                   </div>
                 </div>
-                {/* Classificação por Categorias */}
-                <div className="space-y-3">
-                  {/* Dificuldade de Gerar Resultado */}
-                  <div className="flex items-start gap-3 p-3 rounded-lg bg-amber-500/5 border border-amber-500/20">
-                    <span className="text-lg mt-1 shrink-0">🎯</span>
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <Label className="text-xs text-muted-foreground font-medium">Dificuldade de Gerar Resultado</Label>
-                      <p className="text-[10px] text-muted-foreground">1⭐ = Segmento fácil · 2⭐ = Médio · 3⭐ = Nicho complexo</p>
-                      <div className="flex gap-2 mt-1">
-                        {[1, 2, 3].map((n) => (
-                          <Button
-                            key={n}
-                            type="button"
-                            size="sm"
-                            variant={clientInfo.estrelas_dificuldade === String(n) ? "default" : "outline"}
-                            className={cn("h-8 px-3 text-sm gap-1", clientInfo.estrelas_dificuldade === String(n) && "bg-amber-500 hover:bg-amber-600 text-white border-amber-500")}
-                            onClick={() => setClientInfo(prev => ({ ...prev, estrelas_dificuldade: prev.estrelas_dificuldade === String(n) ? "" : String(n) }))}
-                          >
-                            {"⭐".repeat(n)}
-                          </Button>
-                        ))}
+                <div className="grid gap-3">
+                  {([
+                    ["estrelas_dificuldade", "Dificuldade de gerar resultado", ["Fácil", "Moderado", "Complexo"]],
+                    ["estrelas_financeiro", "Impacto financeiro", ["Baixo", "Moderado", "Alto"]],
+                    ["estrelas_temperamento", "Perfil de comunicação", ["Tranquilo", "Moderado", "Urgente"]],
+                  ] as const).map(([field, label, levels]) => (
+                    <fieldset key={field} className="rounded-xl border border-border/80 bg-card p-3">
+                      <legend className="px-1.5 text-xs font-semibold text-foreground">{label}</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {levels.map((level, index) => {
+                          const value = String(index + 1);
+                          const selected = clientInfo[field] === value;
+                          return <Button key={value} type="button" size="sm" variant="outline"
+                            aria-pressed={selected} className="nv-rating"
+                            onClick={() => setClientInfo(prev => ({ ...prev, [field]: selected ? "" : value }))}>
+                            {level}
+                          </Button>;
+                        })}
                       </div>
-                    </div>
-                  </div>
-                  {/* Fator Financeiro */}
-                  <div className="flex items-start gap-3 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-                    <span className="text-lg mt-1 shrink-0">💰</span>
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <Label className="text-xs text-muted-foreground font-medium">Fator Financeiro</Label>
-                      <p className="text-[10px] text-muted-foreground">1⭐ = Impacto baixo · 2⭐ = Razoável · 3⭐ = Extremamente importante</p>
-                      <div className="flex gap-2 mt-1">
-                        {[1, 2, 3].map((n) => (
-                          <Button
-                            key={n}
-                            type="button"
-                            size="sm"
-                            variant={clientInfo.estrelas_financeiro === String(n) ? "default" : "outline"}
-                            className={cn("h-8 px-3 text-sm gap-1", clientInfo.estrelas_financeiro === String(n) && "bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-500")}
-                            onClick={() => setClientInfo(prev => ({ ...prev, estrelas_financeiro: prev.estrelas_financeiro === String(n) ? "" : String(n) }))}
-                          >
-                            {"⭐".repeat(n)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  {/* Temperamento do Cliente */}
-                  <div className="flex items-start gap-3 p-3 rounded-lg bg-red-500/5 border border-red-500/20">
-                    <span className="text-lg mt-1 shrink-0">🧠</span>
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <Label className="text-xs text-muted-foreground font-medium">Temperamento do Cliente</Label>
-                      <p className="text-[10px] text-muted-foreground">1⭐ = Calmo e tranquilo · 2⭐ = Moderado · 3⭐ = Apressado / Impaciente</p>
-                      <div className="flex gap-2 mt-1">
-                        {[1, 2, 3].map((n) => (
-                          <Button
-                            key={n}
-                            type="button"
-                            size="sm"
-                            variant={clientInfo.estrelas_temperamento === String(n) ? "default" : "outline"}
-                            className={cn("h-8 px-3 text-sm gap-1", clientInfo.estrelas_temperamento === String(n) && "bg-red-500 hover:bg-red-600 text-white border-red-500")}
-                            onClick={() => setClientInfo(prev => ({ ...prev, estrelas_temperamento: prev.estrelas_temperamento === String(n) ? "" : String(n) }))}
-                          >
-                            {"⭐".repeat(n)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                    </fieldset>
+                  ))}
                 </div>
                 <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 border border-border/30">
                   <Briefcase className="w-4 h-4 mt-2 text-muted-foreground shrink-0" />

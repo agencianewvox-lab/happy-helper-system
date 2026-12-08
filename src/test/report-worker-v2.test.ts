@@ -3,14 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { processReportRuns } from "../../supabase/functions/_shared/report-worker";
 import { defaultSettings } from "../../supabase/functions/_shared/report-model";
 
-function harness(options:{authorized?:boolean;archived?:boolean;accepted?:boolean;phone?:string}={}) {
+function harness(options:{authorized?:boolean;archived?:boolean;accepted?:boolean;phone?:string;scheduled?:boolean;blocked?:boolean}={}) {
   const run:any={id:"run",client_id:"client",owner_user_id:"owner",status:"queued",attempts:0,lease_token:null,expires_at:new Date(Date.now()+900000).toISOString(),
     snapshot:{manual:true,groupId:"1@g.us",account:"123",name:"Client",settings:{...defaultSettings,dataMode:"meta",metrics:["spend"],ranking:"spend"},
       prepared:{message:"Exact reviewed message",result:{metrics:{}},senderPhone:"5511999999999"}}};
   const records:any={
     whatsapp_grupos:{id:"client",group_id:"1@g.us",ad_account_id:"123",archived_at:options.archived?"2026-01-01":null},
-    report_connections:{user_id:"owner"},report_sources:null,report_configs:null,
+    report_connections:{user_id:"owner",dispatch_blocked:options.blocked},report_sources:null,
+    report_configs:options.scheduled?{enabled:true,review_required:false,version:1,confirmed_sender_phone:"5511999999999"}:null,
   };
+  if(options.scheduled) Object.assign(run.snapshot,{manual:false,configVersion:1,now:new Date().toISOString()});
   const writes:any[]=[];
   const db={
     from(table:string){
@@ -47,7 +49,7 @@ function harness(options:{authorized?:boolean;archived?:boolean;accepted?:boolea
     }),
   };
   const deps={
-    collect:vi.fn(),verify:vi.fn().mockResolvedValue(undefined),identity:vi.fn().mockResolvedValue(options.phone||"5511999999999"),
+    collect:vi.fn().mockResolvedValue({metrics:{}}),verify:vi.fn().mockResolvedValue(undefined),identity:vi.fn().mockResolvedValue(options.phone||"5511999999999"),
     dispatch:vi.fn().mockResolvedValue(options.accepted===false?{status:"uncertain",error:"timeout"}:{status:"accepted",id:"provider-id"}),
   };
   const process=()=>processReportRuns(db,{targetRunId:run.id,crmKey:"",metaKey:""},deps);
@@ -71,6 +73,14 @@ describe("Report worker: controlled provider, no real messages",()=>{
   it("does not silently substitute a different sender number",async()=>{
     const h=harness({phone:"5522999999999"});await h.process();
     expect(h.deps.dispatch).not.toHaveBeenCalled();expect(h.run.error).toMatch(/Número/);
+  });
+  it("blocks a disconnected sender before any provider calls",async()=>{
+    const h=harness({blocked:true});await h.process();
+    expect(h.run.status).toBe("skipped");expect(h.deps.verify).not.toHaveBeenCalled();expect(h.deps.dispatch).not.toHaveBeenCalled();
+  });
+  it("blocks the scheduled message when a different phone reconnects",async()=>{
+    const h=harness({scheduled:true,phone:"5522999999999"});await h.process();
+    expect(h.deps.dispatch).not.toHaveBeenCalled();expect(h.run.status).toBe("skipped");expect(h.run.error).toMatch(/número mudou/);
   });
   it("only retries failures before dispatch, with a bounded attempt count",async()=>{
     const h=harness();h.deps.verify.mockRejectedValue(new Error("Unavailable"));

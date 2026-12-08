@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -35,6 +36,7 @@ interface DemandItem {
   status: DemandStatus;
   grupo_nome?: string;
   gestor_responsavel?: string | null;
+  assignedUserId?: string | null;
   due_date?: string | null;
   demand_text?: string;
   solution_text?: string;
@@ -45,7 +47,9 @@ interface GrupoOption {
   group_id: string;
   nome: string;
   gestor_responsavel: string | null;
+  manager_user_id?: string | null;
 }
+type ReviewSuggestion = { key: string; groupId: string; groupName: string; source_id: string; requested_at: string; message_excerpt: string; suggested_solution: string };
 
 const STATUS_CONFIG: Record<DemandStatus, { label: string; color: string; bg: string; icon: typeof ClipboardList }> = {
   pendente: { label: "A Fazer", color: "text-orange-500", bg: "bg-orange-500/10 border-orange-500/30", icon: ClipboardList },
@@ -70,6 +74,40 @@ export default function Pendencias() {
   const [newTerm, setNewTerm] = useState("");
   const [newDueDate, setNewDueDate] = useState<Date | undefined>(undefined);
   const [creating, setCreating] = useState(false);
+  const [suggestions, setSuggestions] = useState<ReviewSuggestion[] | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  async function loadSuggestions() {
+    setReviewBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("group-analytics", { body: { reviewOnly: true } });
+      if (error || !data?.analytics) throw new Error();
+      const found: ReviewSuggestion[] = [];
+      for (const g of grupos) {
+        for (const draft of data.analytics[g.group_id]?.pending_demand_details || []) {
+          if (draft.category !== "possivel" || !draft.source_id) continue;
+          found.push({ ...draft, key: draft.source_id, groupId: g.group_id, groupName: g.nome });
+        }
+      }
+      setSuggestions([...new Map(found.map(item => [item.key, item])).values()]);
+    } catch { toast.error("Não foi possível consultar as sugestões da IA."); }
+    finally { setReviewBusy(false); }
+  }
+
+  async function acceptSuggestion(draft: ReviewSuggestion) {
+    setReviewBusy(true);
+    try {
+      const group = grupos.find(item => item.group_id === draft.groupId);
+      if (!group) throw new Error();
+      const { error } = await supabase.from("pending_demand_resolutions").upsert({
+        group_id: draft.groupId, source_message_id: draft.source_id, assignee_user_id: group.manager_user_id,
+        term: "demanda", requested_at: draft.requested_at, evidence: draft.message_excerpt, proposed_action: draft.suggested_solution,
+      }, { ignoreDuplicates: true, onConflict: "group_id,source_message_id" });
+      if (error) throw error;
+      setSuggestions(current => current?.filter(item => item.key !== draft.key) || []);
+      await fetchDemands();
+    } catch { toast.error("Não foi possível confirmar essa sugestão."); }
+    finally { setReviewBusy(false); }
+  }
 
   const fetchDemands = useCallback(async () => {
     setLoading(true);
@@ -82,23 +120,18 @@ export default function Pendencias() {
 
       const { data: grps, error: grpError } = await supabase
         .from("whatsapp_grupos")
-        .select("group_id, nome, gestor_responsavel");
+        .select("group_id, nome, gestor_responsavel, manager_user_id").is("archived_at", null);
       if (grpError) throw grpError;
-
-      const { data: analyticsData } = await supabase.functions.invoke("group-analytics");
-      const analyticsMap = analyticsData?.analytics || {};
 
       setGrupos(grps || []);
 
-      const grupoMap = new Map<string, { nome: string; gestor: string | null }>();
+      const grupoMap = new Map<string, { nome: string; gestor: string | null; manager: string | null }>();
       for (const g of grps || []) {
-        grupoMap.set(g.group_id, { nome: g.nome, gestor: g.gestor_responsavel });
+        grupoMap.set(g.group_id, { nome: g.nome, gestor: g.gestor_responsavel, manager: g.manager_user_id });
       }
 
-      const items: DemandItem[] = (resolutions || []).map((r: any) => {
+      const items: DemandItem[] = (resolutions || []).filter(r => grupoMap.has(r.group_id)).map((r) => {
         const grp = grupoMap.get(r.group_id);
-        const detail = (analyticsMap[r.group_id]?.pending_demand_details || []).find((d: any) => d.term === r.term && d.requested_at === r.requested_at)
-          || (analyticsMap[r.group_id]?.pending_demand_details || []).find((d: any) => d.term === r.term);
         return {
           id: r.id,
           group_id: r.group_id,
@@ -108,16 +141,18 @@ export default function Pendencias() {
           status: (r.status as DemandStatus) || (r.resolved ? "feito" : "pendente"),
           grupo_nome: grp?.nome || r.group_id,
           gestor_responsavel: grp?.gestor || null,
+          assignedUserId: grp?.manager || r.assignee_user_id,
           due_date: r.due_date || null,
-          demand_text: detail?.message_excerpt || r.term,
-          solution_text: detail?.suggested_solution || null,
-          priority: detail?.priority || "normal",
+          demand_text: r.evidence || r.term,
+          solution_text: r.proposed_action || null,
+          priority: "normal",
         };
       });
 
       setDemands(items);
     } catch (err) {
       console.error("Error fetching demands:", err);
+      toast.error("Não foi possível atualizar as pendências.");
     } finally {
       setLoading(false);
     }
@@ -147,18 +182,18 @@ export default function Pendencias() {
     if (resolved && user?.id) {
       updateData.resolved_by = user.id;
     }
-    const { error } = await supabase
+    const { error, data } = await supabase
       .from("pending_demand_resolutions")
       .update(updateData)
-      .eq("id", id);
+      .eq("id", id).select("id").maybeSingle();
 
-    if (!error) {
+    if (!error && data) {
       setDemands((prev) =>
         prev.map((d) => (d.id === id ? { ...d, status: newStatus, resolved } : d))
       );
-    }
+    } else toast.error("Não foi possível atualizar esta pendência.");
     setUpdating(null);
-  }, []);
+  }, [user?.id]);
 
   // Admin: create new demand
   const handleCreate = useCallback(async () => {
@@ -183,17 +218,17 @@ export default function Pendencias() {
       setNewGestor("");
       setNewDueDate(undefined);
       setCreateOpen(false);
-    }
+      void fetchDemands();
+    } else toast.error("Não foi possível criar a pendência.");
     setCreating(false);
-  }, [newGroupId, newTerm, newDueDate]);
+  }, [newGroupId, newTerm, newDueDate, fetchDemands]);
 
   // Filter demands by role
   const filteredDemands = useMemo(() => {
     if (profileLoading) return [];
     if (isAdmin) return demands;
-    if (!gestorFilter) return [];
-    return demands.filter((d) => d.gestor_responsavel === gestorFilter);
-  }, [demands, isAdmin, gestorFilter, profileLoading]);
+    return demands.filter(d => d.assignedUserId ? d.assignedUserId === user?.id : d.gestor_responsavel === gestorFilter && !!gestorFilter);
+  }, [demands, isAdmin, gestorFilter, profileLoading, user?.id]);
 
   // For admin: group by gestor
   const gestores = useMemo(() => {
@@ -356,6 +391,18 @@ export default function Pendencias() {
       </header>
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6 space-y-6">
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="font-semibold">Revisão de pendências</h2><p className="text-sm text-muted-foreground">Confira as sugestões antes de incluí-las no quadro.</p></div>
+            <Button variant="outline" onClick={() => void loadSuggestions()} disabled={reviewBusy}>{reviewBusy ? "Consultando…" : "Ver sugestões"}</Button>
+          </div>
+          {suggestions?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma sugestão disponível para a carteira.</p>}
+          {suggestions?.slice(0, 20).map(draft => <article key={draft.key} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 max-w-xl"><h3 className="text-sm font-semibold">{draft.groupName}</h3><p className="text-sm break-words">{draft.message_excerpt}</p>
+              <p className="text-xs text-muted-foreground mt-1">{draft.suggested_solution}</p></div>
+            <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void acceptSuggestion(draft)}>Abrir pendência</Button>
+          </article>)}
+        </section>
         {/* Admin: Gestor filter tabs */}
         {isAdmin && gestores.length > 0 && (
           <div className="flex items-center gap-2 flex-wrap">

@@ -1,3 +1,4 @@
+import { performanceDateRange } from "../../supabase/functions/_shared/operational-time";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { realNps } from "@/lib/client-health";
@@ -47,22 +48,6 @@ export interface GrupoInfo {
   plano: string | null;
 }
 
-function getDateRange(period: string): { start: Date; end: Date } {
-  const end = new Date();
-  const start = new Date();
-  if (period === "today") {
-    start.setHours(0, 0, 0, 0);
-  } else if (period === "week") {
-    start.setDate(start.getDate() - 7);
-  } else if (period === "month") {
-    start.setDate(1);
-    start.setHours(0, 0, 0, 0);
-  } else if (period === "quarter") {
-    start.setMonth(start.getMonth() - 3);
-  }
-  return { start, end };
-}
-
 export function usePerformanceData(period: string, customRange?: { start: Date; end: Date } | null) {
   const [grupos, setGrupos] = useState<GrupoInfo[]>([]);
   const [npsHistory, setNpsHistory] = useState<any[]>([]);
@@ -74,17 +59,18 @@ export function usePerformanceData(period: string, customRange?: { start: Date; 
   const [profiles, setProfiles] = useState<{ user_id: string; full_name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const { start, end } = useMemo(() => customRange ? customRange : getDateRange(period), [period, customRange]);
+  const { start, end } = useMemo(() => customRange ?? performanceDateRange(period === "custom" ? "week" : period)!, [period, customRange]);
   const startISO = start.toISOString();
+  const endISO = end.toISOString();
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
       const [gruposRes, npsHistRes, tasksRes, pendingRes, npsPredRes, npsSurveysRes, profilesRes] = await Promise.all([
         supabase.from("whatsapp_grupos").select("group_id, nome, gestor_responsavel, estrelas_dificuldade, estrelas_financeiro, estrelas_temperamento, data_entrada, investimento_ads, plano"),
-        supabase.from("nps_prediction_history").select("*").gte("recorded_at", startISO).order("recorded_at"),
-        supabase.from("tasks").select("*").gte("created_at", startISO),
-        supabase.from("pending_demand_resolutions").select("*").gte("created_at", startISO),
+        supabase.from("nps_prediction_history").select("*").gte("recorded_at", startISO).lte("recorded_at", endISO).order("recorded_at"),
+        supabase.from("tasks").select("*").gte("created_at", startISO).lte("created_at", endISO),
+        supabase.from("pending_demand_resolutions").select("*").gte("created_at", startISO).lte("created_at", endISO),
         supabase.from("nps_predictions").select("*"),
         supabase.from("nps_surveys").select("*").order("created_at", { ascending: false }),
         supabase.from("profiles").select("user_id, full_name"),
@@ -102,7 +88,7 @@ export function usePerformanceData(period: string, customRange?: { start: Date; 
     } finally {
       setLoading(false);
     }
-  }, [startISO]);
+  }, [startISO, endISO]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 

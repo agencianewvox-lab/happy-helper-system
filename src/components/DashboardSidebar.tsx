@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
 import { ThemePreference } from "@/components/ThemePreference";
 import { useProfile } from "@/hooks/useProfile";
+import { Workflow } from "lucide-react";
 
 const sections = [
   { label: "Visão geral", items: [
@@ -25,6 +26,7 @@ const sections = [
     { title: "WhatsApp central", url: "/master/whatsapp", icon: Smartphone, master: true },
     { title: "Acesso Master", url: "/admin", icon: Shield, master: true },
     { title: "Equipe e acessos", url: "/configuracoes?aba=equipe", icon: Shield, master: true },
+    { title: "Automações", url: "/configuracoes?aba=automacoes", icon: Workflow, master: true },
     { title: "Configurações", url: "/configuracoes", icon: Settings, master: true },
     { title: "Arquivo histórico", url: "/master/historico", icon: Archive, master: true },
     { title: "Minha conta", url: "/configuracoes/minha-conta", icon: UserRound },
@@ -53,8 +55,10 @@ export function DashboardSidebar({ isAdmin, isMaster = false, onSignOut }: { isA
             <SidebarGroupLabel className={cn(collapsed && "sr-only")}>{label}</SidebarGroupLabel>
             <SidebarGroupContent><SidebarMenu>
               {visible.map(item => {
-                const isTeam = new URLSearchParams(search).get("aba") === "equipe";
-                const active = item.url === "/configuracoes?aba=equipe" ? pathname === "/configuracoes" && isTeam : pathname === item.url && !(item.url === "/configuracoes" && isTeam);
+                const tab = new URLSearchParams(search).get("aba");
+                const active = item.url.includes("?aba=")
+                  ? pathname === "/configuracoes" && item.url.endsWith("?aba=" + tab)
+                  : pathname === item.url && !(item.url === "/configuracoes" && (tab === "equipe" || tab === "automacoes"));
                 const count = "badge" in item ? badges[item.badge] : 0;
                 return <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton asChild isActive={active} tooltip={item.title}>

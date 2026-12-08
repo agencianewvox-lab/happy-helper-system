@@ -40,12 +40,14 @@ export default function Relatorios() {
     qc = useQueryClient();
   const [editorTab, setEditorTab] = useState("sources");
   const [historyClient, setHistoryClient] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null),
     [search, setSearch] = useState(""),
     [tab, setTab] = useState("clients");
   const [connection, setConnection] = useState<{
       status: string;
       qr?: string;
+      expiresAt?: number;
       phone?: string;
       checkedAt?: string;
       error?: string;
@@ -75,6 +77,12 @@ export default function Relatorios() {
         : false,
   });
   const data = query.data;
+  const history = useQuery({
+    queryKey: ["report-client-history", user?.id, historyClient, historyPage],
+    queryFn: () => reportsApi<{ runs: ReportRun[]; next: boolean }>({ action: "client-history", clientId: historyClient, page: historyPage }),
+    enabled: !!user && !!historyClient,
+  });
+  const visibleRuns = (historyClient ? history.data?.runs : data?.runs) ?? [];
   const displayedRun = data?.runs.find(r=>r.id===viewRun?.id) || viewRun;
   const refresh = useCallback(
     () =>
@@ -90,7 +98,12 @@ export default function Relatorios() {
           if (alive) {
             if (state.status === "open" && connection?.status === "connecting")
               toast.success("Seu WhatsApp está conectado.");
-            setConnection(state);
+            setConnection(previous => {
+              if (previous?.qr && state.status !== "open" && (previous.expiresAt || 0) > Date.now()) {
+                return { ...previous, status: "connecting" };
+              }
+              return state;
+            });
             refresh();
           }
         })
@@ -103,13 +116,25 @@ export default function Relatorios() {
       clearInterval(timer);
     };
   }, [connection?.status, refresh, tab]);
+  useEffect(() => {
+    if (!connection?.expiresAt) return;
+    const timer = window.setTimeout(() => setConnection(current => current?.qr
+      ? { ...current, qr: undefined, expiresAt: undefined, error: "O QR expirou. Gere um novo código para conectar." }
+      : current), Math.max(0, connection.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [connection?.expiresAt]);
   async function connect(action: string) {
     setBusy(true);
     try {
-      const state = await reportsApi<{ status: string; qr?: string }>({
+      const state = await reportsApi<{ status: string; qr?: string; warning?: string }>({
         action,
       });
-      setConnection(state);
+      setConnection(previous => {
+        if (state.qr) return { ...state, expiresAt: Date.now() + 45000 };
+        if (action === "connection-status" && state.status !== "open" && previous?.qr && (previous.expiresAt || 0) > Date.now()) return previous;
+        return state;
+      });
+      if (state.warning) toast.warning(state.warning);
       refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Conexão indisponível.");
@@ -242,7 +267,7 @@ export default function Relatorios() {
                         (x) => x.client_id === c.id,
                       ),
                       bound = data?.sources.some((x) => x.client_id === c.id);
-                    const last = data?.runs.find((r) => r.client_id === c.id);
+                    const last = (data?.latestRuns || data?.runs)?.find((r) => r.client_id === c.id);
                     const attention =
                       config?.review_required ||
                       ["failed", "uncertain", "expired"].includes(
@@ -400,6 +425,7 @@ export default function Relatorios() {
                               size="sm"
                               variant="ghost"
                               onClick={() => {
+                                setHistoryPage(0);
                                 setHistoryClient(c.id);
                                 setTab("history");
                               }}
@@ -540,7 +566,7 @@ export default function Relatorios() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setHistoryClient(null)}
+                      onClick={() => { setHistoryPage(0); setHistoryClient(null); }}
                     >
                       Mostrar todos
                     </Button>
@@ -555,11 +581,7 @@ export default function Relatorios() {
                       repetir.
                     </p>
                   </div>
-                  {data?.runs
-                    .filter(
-                      (run) =>
-                        !historyClient || run.client_id === historyClient,
-                    )
+                  {visibleRuns
                     .map((run) => (
                       <button
                         key={run.id}
@@ -568,7 +590,7 @@ export default function Relatorios() {
                       >
                         <div>
                           <p className="font-medium text-sm">
-                            {data.clients.find((c) => c.id === run.client_id)
+                            {data?.clients.find((c) => c.id === run.client_id)
                               ?.nome || "Cliente"}
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
@@ -589,12 +611,18 @@ export default function Relatorios() {
                         </span>
                       </button>
                     ))}
-                  {!data?.runs.length && (
+                  {historyClient && history.isPending && <p role="status" className="p-5">Carregando execuções…</p>}
+                  {historyClient && history.error && <p role="alert" className="p-5 text-destructive">{history.error.message}</p>}
+                  {visibleRuns?.length === 0 && (
                     <p className="p-5 text-sm text-muted-foreground">
                       Nenhum envio realizado. Comece pela configuração e pela
                       prévia de um cliente.
                     </p>
                   )}
+                  {historyClient && (historyPage > 0 || history.data?.next) && <nav className="flex justify-between gap-3 border-t p-4" aria-label="Páginas do histórico">
+                    <Button variant="outline" size="sm" disabled={historyPage === 0 || history.isFetching} onClick={() => setHistoryPage(page => page - 1)}>Anterior</Button>
+                    <Button variant="outline" size="sm" disabled={!history.data?.next || history.isFetching} onClick={() => setHistoryPage(page => page + 1)}>Próxima</Button>
+                  </nav>}
                 </div>
               </TabsContent>
             </Tabs>

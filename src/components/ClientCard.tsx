@@ -48,6 +48,7 @@ interface ClientCardProps {
   isMaster: boolean;
   messageStatsReady?: boolean;
   compact?: boolean;
+  contractSigned?: boolean;
 }
 
 const categoriaConfig: Record<string, { color: string; icon: string }> = {
@@ -140,6 +141,7 @@ export function ClientCard({
   isMaster,
   messageStatsReady = true,
   compact,
+  contractSigned,
 }: ClientCardProps) {
   const catConfig = categoriaConfig[grupo.categoria || ""] || {
     color: "bg-muted",
@@ -226,6 +228,7 @@ export function ClientCard({
               >
                 {grupo.nome}
               </button>
+              {isMaster && contractSigned && <Badge variant="outline" className="text-emerald-600 dark:text-emerald-400 border-emerald-500/30 shrink-0">Assinado</Badge>}
               {(() => {
                 const vals = [
                   grupo.estrelas_dificuldade,

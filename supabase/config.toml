@@ -33,6 +33,12 @@ verify_jwt = false
 [functions.whatsapp-history]
 verify_jwt = false
 
+[functions.operations-control]
+verify_jwt = false
+
+[functions.zapsign-contracts]
+verify_jwt = false
+
 [functions.whatsapp-webhook]
 verify_jwt = false
 

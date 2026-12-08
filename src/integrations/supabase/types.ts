@@ -771,6 +771,10 @@ export type Database = {
       }
       pending_demand_resolutions: {
         Row: {
+          source_message_id: string | null
+          assignee_user_id: string | null
+          evidence: string | null
+          proposed_action: string | null
           created_at: string
           due_date: string | null
           group_id: string
@@ -783,6 +787,10 @@ export type Database = {
           term: string
         }
         Insert: {
+          source_message_id?: string | null
+          assignee_user_id?: string | null
+          evidence?: string | null
+          proposed_action?: string | null
           created_at?: string
           due_date?: string | null
           group_id: string
@@ -810,6 +818,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          disabled_at: string | null
           created_at: string
           full_name: string
           id: string

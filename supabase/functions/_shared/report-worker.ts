@@ -18,7 +18,9 @@ export async function enqueueSchedules(db: any, now = new Date()) {
     .eq("enabled", true)
     .eq("review_required", false);
   if (error) throw new Error("Não foi possível ler a agenda.");
+  let failed = 0;
   for (const config of configs || []) {
+    try {
     const settings = validateSettings(config.settings);
     const from = new Date(
       Math.max(
@@ -76,7 +78,12 @@ export async function enqueueSchedules(db: any, now = new Date()) {
       .eq("last_evaluated_at", config.last_evaluated_at);
     if (checkpoint.error)
       throw new Error("Não foi possível atualizar o acompanhamento da agenda.");
+    } catch {
+      failed++;
+      console.error("report_schedule_enqueue_failed", config.client_id);
+    }
   }
+  return { failed };
 }
 
 export const workerDependencies = {
@@ -185,7 +192,7 @@ export async function processReportRuns(
           .maybeSingle(),
         db
           .from("report_connections")
-          .select("user_id")
+          .select("user_id,dispatch_blocked")
           .eq("user_id", run.owner_user_id)
           .maybeSingle(),
       ]);
@@ -193,7 +200,7 @@ export async function processReportRuns(
         !allowed ||
         !client ||
         client.archived_at ||
-        !connection ||
+        !connection || connection.dispatch_blocked ||
         client.group_id !== snap.groupId ||
         client.ad_account_id !== snap.account ||
         (settings.dataMode !== "meta" &&
@@ -224,18 +231,26 @@ export async function processReportRuns(
             );
       if (result.blockingReasons?.length)
         throw new Error(result.blockingReasons.join(" "));
+      await deps.verify(run.owner_user_id, snap.groupId);
+      const phone = await deps.identity(run.owner_user_id);
+      if (!phone || phone !== (snap.manual ? snap.prepared?.senderPhone : config?.confirmed_sender_phone)) {
+        if (!snap.manual && phone && config) {
+          const pause = await db.from("report_configs").update({
+            enabled: false, review_required: true, confirmed_sender_phone: null,
+            preview_hash: null, version: config.version + 1, updated_at: new Date().toISOString(),
+          }).eq("client_id", run.client_id).eq("version", config.version);
+          if (pause.error) throw new Error("Falha ao bloquear a agenda após troca de número.");
+          await write({ status: "skipped", error: "O número mudou. Agenda pausada para nova revisão.", finished_at: new Date().toISOString() });
+          continue;
+        }
+        throw new Error("Número do remetente alterado ou indisponível. Revise a conexão e gere uma nova prévia.");
+      }
       const message =
         snap.manual && snap.prepared
           ? snap.prepared.message
           : renderReport(snap.name, settings, result);
       const saved = await write({ message, result }).select("id").maybeSingle();
       if (saved.error || !saved.data) continue; // Lease was revoked; no provider call.
-      await deps.verify(run.owner_user_id, snap.groupId);
-      const phone = await deps.identity(run.owner_user_id);
-      if (!phone || (snap.manual && phone !== snap.prepared?.senderPhone))
-        throw new Error(
-          "Número do remetente alterado ou indisponível. Revise a conexão e gere uma nova prévia.",
-        );
       const checked = await db
         .from("report_connections")
         .update({

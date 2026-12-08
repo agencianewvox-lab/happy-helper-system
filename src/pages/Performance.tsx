@@ -25,6 +25,9 @@ import newvoxLogo from "@/assets/newvox-logo.jpg";
 import { usePerformanceData, type GestorMetrics } from "@/hooks/usePerformanceData";
 import { supabase } from "@/integrations/supabase/client";
 import { useProfile } from "@/hooks/useProfile";
+import { Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { performanceDateRange } from "../../supabase/functions/_shared/operational-time";
 
 type Period = "today" | "week" | "month" | "quarter" | "custom";
 
@@ -111,6 +114,7 @@ export default function Performance() {
   const [selectedGestor, setSelectedGestor] = useState<string>("all");
   const [teamData, setTeamData] = useState<TeamPerfData | null>(null);
   const [teamLoading, setTeamLoading] = useState(true);
+  const [teamError, setTeamError] = useState(false);
   const teamDataCache = useRef<Record<string, { data: TeamPerfData; ts: number }>>({});
   const { isAdmin, gestorFilter } = useProfile();
 
@@ -123,7 +127,7 @@ export default function Performance() {
 
   const customRange = useMemo(() => {
     if (period === "custom" && customDateRange.from && customDateRange.to) {
-      return { start: customDateRange.from, end: customDateRange.to };
+      return performanceDateRange("custom", format(customDateRange.from, "yyyy-MM-dd"), format(customDateRange.to, "yyyy-MM-dd"));
     }
     return null;
   }, [period, customDateRange]);
@@ -144,6 +148,8 @@ export default function Performance() {
 
   // Fetch team-performance edge function data with caching
   useEffect(() => {
+    let current = true;
+    setTeamError(false);
     const cacheKey = period === "custom" ? `custom-${customDateRange.from?.toISOString()}-${customDateRange.to?.toISOString()}` : period;
     const cached = teamDataCache.current[cacheKey];
     if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
@@ -154,10 +160,18 @@ export default function Performance() {
     async function fetchTeamData() {
       setTeamLoading(true);
       try {
-        const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/team-performance?period=${period}`;
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) throw new Error("Sessão expirada.");
+        const params = new URLSearchParams({ period });
+        if (period === "custom" && customDateRange.from && customDateRange.to) {
+          params.set("from", format(customDateRange.from, "yyyy-MM-dd"));
+          params.set("to", format(customDateRange.to, "yyyy-MM-dd"));
+        }
+        const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/team-performance?${params}`;
         const resp = await fetch(url, {
           headers: {
-            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
             "Content-Type": "application/json",
           },
         });
@@ -166,15 +180,18 @@ export default function Performance() {
         if (!data?.global || !Array.isArray(data.collaborators) || !Array.isArray(data.sentiment_evolution)) {
           throw new Error("Resposta incompleta dos indicadores da equipe.");
         }
+        if (!current) return;
         teamDataCache.current[cacheKey] = { data, ts: Date.now() };
         setTeamData(data);
       } catch (err) {
+        if (current) { setTeamData(null); setTeamError(true); }
         console.error("Team performance fetch error:", err);
       } finally {
-        setTeamLoading(false);
+        if (current) setTeamLoading(false);
       }
     }
     fetchTeamData();
+    return () => { current = false; };
   }, [period, customDateRange]);
 
   const gestorName = selectedGestor === "all" ? null : selectedGestor;
@@ -252,6 +269,7 @@ export default function Performance() {
         <div className="max-w-[1600px] mx-auto px-6 py-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" asChild><Link to="/" aria-label="Voltar ao painel"><ArrowLeft /></Link></Button>
               <img src={newvoxLogo} alt="New Vox" className="w-8 h-8 rounded object-cover" />
               <div>
                 <h1 className="text-lg font-bold tracking-tight">Performance da carteira</h1>
@@ -325,6 +343,7 @@ export default function Performance() {
       </header>
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6 space-y-8">
+        {teamError && <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">Tempo de resposta indisponível para este período. Os outros indicadores continuam disponíveis.</p>}
 
         {/* ═══════════ SCORECARD (Notas 1-10) ═══════════ */}
         <div>

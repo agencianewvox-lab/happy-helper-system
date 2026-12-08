@@ -172,6 +172,7 @@ export default function NpsReal() {
   const { canViewAllClients, profile, loading: profileLoading } = useProfile();
   const [loadError, setLoadError] = useState(false);
   const [period, setPeriod] = useState("90");
+  const [includeArchived, setIncludeArchived] = useState(false);
 
   useEffect(() => {
     if (profileLoading) return;
@@ -182,19 +183,29 @@ export default function NpsReal() {
       try {
         if (!profile || (!canViewAllClients && profile.role !== "gestor")) { if (active) { setSurveys([]); setGrupos([]); } return; }
         let query = supabase.from("whatsapp_grupos").select("group_id, nome, gestor_responsavel, categoria, responsavel_master");
+        if (!includeArchived) query = query.is("archived_at", null);
         if (!canViewAllClients) query = query.eq("manager_user_id", profile.user_id);
         const groupResult = await query;
         if (groupResult.error) throw groupResult.error;
         const visible = groupResult.data || [];
-        const surveyResult = visible.length ? await supabase.from("nps_surveys").select("*").in("group_id", visible.map(g => g.group_id)).order("created_at", { ascending: false }) : { data: [], error: null };
-        if (surveyResult.error) throw surveyResult.error;
-        if (active) { setGrupos(visible); setSurveys(surveyResult.data as NpsSurveyRow[]); }
+        const rows: NpsSurveyRow[] = [];
+        const pageSize = 250;
+        const since = period === "all" ? null : new Date(Date.now() - Number(period) * 86400000).toISOString();
+        for (let offset = 0; visible.length && active; offset += pageSize) {
+          let surveysQuery = supabase.from("nps_surveys").select("*").in("group_id", visible.map(g => g.group_id));
+          if (since) surveysQuery = surveysQuery.gte("created_at", since);
+          const page = await surveysQuery.order("created_at", { ascending: false }).order("id").range(offset, offset + pageSize - 1);
+          if (page.error) throw page.error;
+          rows.push(...page.data as NpsSurveyRow[]);
+          if (page.data.length < pageSize) break;
+        }
+        if (active) { setGrupos(visible); setSurveys(rows); }
       } catch { if (active) setLoadError(true); }
       finally { if (active) setLoading(false); }
     }
     fetchData();
     return () => { active = false; };
-  }, [canViewAllClients, profile, profileLoading]);
+  }, [canViewAllClients, profile, profileLoading, includeArchived, period]);
 
   const gruposMap = useMemo(() => {
     const map: Record<string, GrupoInfo> = {};
@@ -272,6 +283,7 @@ export default function NpsReal() {
         <p className="text-muted-foreground text-sm">Satisfação declarada pelo cliente, sem inferência de IA.</p>
         <p className="text-muted-foreground text-xs mt-2">Última resposta válida de cada cliente dentro do período e filtros. NPS = % de promotores (9–10) menos % de detratores (0–6); notas 7–8 são neutras. O histórico completo permanece preservado.</p>
         <label className="flex items-center gap-3 text-sm mt-4">Período de análise<select aria-label="Período do NPS" className="rounded-lg border bg-background p-2" value={period} onChange={e => setPeriod(e.target.value)}><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="all">Todo o histórico</option></select></label>
+        {canViewAllClients && <label className="flex items-center gap-2 text-sm mt-3"><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Incluir clientes arquivados</label>}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

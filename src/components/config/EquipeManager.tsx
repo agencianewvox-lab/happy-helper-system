@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Save, Users, Phone } from "lucide-react";
+import { Loader2, Save, Users, Phone, UserMinus } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useProfile } from "@/hooks/useProfile";
 
@@ -14,6 +15,7 @@ interface Profile {
   role: string;
   is_master: boolean;
   telefone: string | null;
+  disabled_at?: string | null;
 }
 
 export function EquipeManager() {
@@ -27,6 +29,8 @@ export function EquipeManager() {
     role: "gestor",
   });
   const [submitting, setSubmitting] = useState(false);
+  const [disableTarget, setDisableTarget] = useState<Profile | null>(null);
+  const [disableError, setDisableError] = useState("");
   const createPerson = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!canManageTeam) return;
@@ -73,13 +77,30 @@ export function EquipeManager() {
     setLoading(true);
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, full_name, role, is_master, telefone")
+      .select("id, full_name, role, is_master, telefone, disabled_at")
       .order("is_master", { ascending: false })
       .order("full_name");
     if (error) toast.error("Erro ao carregar equipe: " + error.message);
     else setProfiles((data || []) as Profile[]);
     setLoading(false);
   }, []);
+
+  async function disableMember() {
+    if (!canManageTeam || !disableTarget || savingId) return;
+    setSavingId(disableTarget.id);
+    setDisableError("");
+    try {
+      const { data, error } = await supabase.functions.invoke("create-team-users", { body: { action: "disable", profileId: disableTarget.id } });
+      if (error || !data?.ok) throw new Error("Não foi possível confirmar a desativação. Atualize a lista antes de tentar novamente.");
+      toast.success("Acesso bloqueado. Relatórios vinculados pausados.");
+      setDisableTarget(null);
+      await fetch();
+    } catch (error) {
+      setDisableError(error instanceof Error ? error.message : "Falha ao desativar o acesso.");
+    } finally {
+      setSavingId(null);
+    }
+  }
 
   useEffect(() => {
     if (canManageTeam) void fetch();
@@ -305,7 +326,8 @@ export function EquipeManager() {
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
-              {!p.is_master && (
+              {p.disabled_at && <p className="text-sm text-muted-foreground">Acesso desativado · histórico preservado.</p>}
+              {!p.is_master && !p.disabled_at && (
                 <div className="mb-4 flex flex-wrap items-end gap-2">
                   <label className="flex-1 text-xs">
                     Perfil de acesso de {p.full_name}
@@ -341,6 +363,8 @@ export function EquipeManager() {
                   </Button>
                 </div>
               )}
+              {!p.is_master && !p.disabled_at && <Button type="button" variant="outline" size="sm" className="mb-3 text-destructive hover:text-destructive"
+                disabled={!!savingId} onClick={() => { setDisableError(""); setDisableTarget(p); }}><UserMinus /> Desativar acesso</Button>}
               <div className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-muted-foreground" />
                 <Input
@@ -375,6 +399,15 @@ export function EquipeManager() {
           </Card>
         );
       })}
+      <AlertDialog open={!!disableTarget} onOpenChange={open => { if (!open && !savingId) setDisableTarget(null); }}>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Desativar {disableTarget?.full_name}?</AlertDialogTitle>
+          <AlertDialogDescription>O acesso será bloqueado imediatamente e os relatórios serão pausados. Você poderá reatribuir os clientes depois. O histórico permanece disponível.</AlertDialogDescription>
+        </AlertDialogHeader>
+        {disableError && <p role="alert" className="text-sm text-destructive">{disableError}</p>}
+        <AlertDialogFooter><AlertDialogCancel disabled={!!savingId}>Cancelar</AlertDialogCancel><AlertDialogAction disabled={!!savingId}
+          onClick={event => { event.preventDefault(); void disableMember(); }}>{savingId ? "Desativando…" : "Confirmar desativação"}</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

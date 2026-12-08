@@ -8,6 +8,14 @@
 }
 .workspace-route { min-height: 100svh; background: hsl(var(--background)); }
 .nv-surface { box-shadow: var(--nv-raised); }
+.nv-button { transition-property: color, background-color, border-color, box-shadow; transition-duration: 150ms; }
+.nv-button[aria-busy="true"] { cursor: progress; }
+.nv-rating[aria-pressed="true"] {
+  border-color: hsl(var(--primary) / .55);
+  box-shadow: inset 0 0 0 1px hsl(var(--primary) / .23);
+  color: hsl(var(--primary));
+  background: hsl(var(--primary) / .11);
+}
 .nv-dialog [role="tablist"], .workspace-route [role="tablist"] { border: 1px solid hsl(var(--border)); max-width: 100%; }
 .nv-dialog [role="tab"][data-state="active"], .workspace-route [role="tab"][data-state="active"] { color: hsl(var(--primary)); }
 .workspace-route :where([data-sidebar="trigger"]) { border: 1px solid hsl(var(--border)); border-radius: .65rem; }

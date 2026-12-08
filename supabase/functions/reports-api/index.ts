@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
       return reply({ error: "Solicitação muito grande." }, 413);
     const body = JSON.parse(raw);
     if (body.action === "bootstrap") {
-      const [clients, configs, sources, connection, runs, profiles] =
+      const [clients, configs, sources, connection, runs, latestRuns, profiles] =
         await Promise.all([
           ctx.db
             .from("whatsapp_grupos")
@@ -114,15 +114,16 @@ Deno.serve(async (req) => {
             .select("id,client_id,status,created_at,finished_at,message,error")
             .order("created_at", { ascending: false })
             .limit(100),
+          ctx.db.rpc("newvox_last_client_reports").select("id,client_id,status,created_at,finished_at,error"),
           ctx.isMaster
             ? ctx.db
                 .from("profiles")
                 .select("user_id,full_name")
-                .in("role", ["admin", "gestor"])
+                .in("role", ["admin", "gestor"]).is("disabled_at", null)
             : Promise.resolve({ data: [], error: null }),
         ]);
       if (
-        [clients, configs, sources, connection, runs, profiles].some(
+        [clients, configs, sources, connection, runs, latestRuns, profiles].some(
           (r) => r.error,
         )
       )
@@ -137,6 +138,7 @@ Deno.serve(async (req) => {
         sources: sources.data,
         connection: connection.data,
         runs: runs.data,
+        latestRuns: latestRuns.data,
         profiles: profiles.data,
       });
     }
@@ -154,6 +156,18 @@ Deno.serve(async (req) => {
       if (error || !data)
         return reply({ error: "Execução não autorizada." }, 403);
       return reply(data);
+    }
+    if (body.action === "client-history") {
+      if (typeof body.clientId !== "string" || !/^[-a-f0-9]{36}$/i.test(body.clientId) ||
+          !Number.isInteger(body.page) || body.page < 0 || body.page > 400) {
+        return reply({ error: "Página ou cliente inválido." }, 400);
+      }
+      const begin = 20 * body.page;
+      const { data, error } = await ctx.db.from("report_runs")
+        .select("id,client_id,status,created_at,finished_at,message,error")
+        .eq("client_id", body.clientId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(begin, begin + 20);
+      if (error) return reply({ error: "Não foi possível consultar o histórico." }, 503);
+      return reply({ runs: data.slice(0,20), next: data.length > 20 });
     }
     if (body.action === "catalog") {
       if (!ctx.isMaster) return reply({ error: "Exclusivo do Master." }, 403);
@@ -185,28 +199,25 @@ Deno.serve(async (req) => {
     ) {
       const instance = reportInstance(ctx.user.id);
       if (body.action === "connection-disconnect") {
-        await evolutionReport("/instance/logout/" + instance, "DELETE");
-        await service
-          .from("report_connections")
-          .update({
-            status: "disconnected",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("user_id", ctx.user.id);
-        await service
-          .from("report_configs")
-          .update({ enabled: false })
-          .eq("owner_user_id", ctx.user.id);
-        return reply({ status: "disconnected" });
+        const paused = await service.rpc("newvox_pause_reports", { target_owner: ctx.user.id, target_client: null, block_connection: true });
+        if (paused.error) throw new Error("Não foi possível bloquear o remetente e pausar as agendas.");
+        try {
+          await evolutionReport("/instance/logout/" + instance, "DELETE");
+          return reply({ status: "disconnected" });
+        } catch (error) {
+          if (error instanceof EvolutionError && error.status === 404) return reply({ status: "disconnected" });
+          return reply({ status: "disconnected", warning: "Os envios do Painel estão bloqueados. A Evolution ainda não confirmou a desconexão; tente novamente." });
+        }
       }
-      const { data: existing } = await service
+      const { data: existing, error: connectionError } = await service
         .from("report_connections")
         .select("*")
         .eq("user_id", ctx.user.id)
         .maybeSingle();
+      if (connectionError) throw new Error("Não foi possível consultar a conexão.");
       if (body.action === "connection-status") {
         const checkedAt = new Date().toISOString();
-        if (!existing)
+        if (!existing || existing.dispatch_blocked)
           return reply({ status: "disconnected", checkedAt, phone: null });
         try {
           const state = await connectionState(ctx.user.id);
@@ -214,7 +225,7 @@ Deno.serve(async (req) => {
             state.status === "open"
               ? await connectionIdentity(ctx.user.id)
               : null;
-          await service
+          const saved = await service
             .from("report_connections")
             .update({
               ...state,
@@ -224,6 +235,7 @@ Deno.serve(async (req) => {
               updated_at: checkedAt,
             })
             .eq("user_id", ctx.user.id);
+          if (saved.error) throw new Error("Não foi possível atualizar o diagnóstico.");
           return reply({ ...state, phone, checkedAt });
         } catch (e) {
           const status =
@@ -254,6 +266,7 @@ Deno.serve(async (req) => {
           user_id: ctx.user.id,
           instance_name: instance,
           status: "connecting",
+          dispatch_blocked: false,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "user_id" },
@@ -261,12 +274,17 @@ Deno.serve(async (req) => {
       if (registered.error)
         throw new Error("Não foi possível registrar a conexão.");
       let qr: any;
-      if (!providerExists)
-        qr = await evolutionReport("/instance/create", "POST", {
+      if (!providerExists) {
+        try { qr = await evolutionReport("/instance/create", "POST", {
           instanceName: instance,
           integration: "WHATSAPP-BAILEYS",
           qrcode: true,
-        });
+        }); } catch (error) {
+          // A concurrent request may have created the deterministic instance.
+          const registeredState = await connectionState(ctx.user.id).catch(() => null);
+          if (!registeredState) throw error;
+        }
+      }
       await evolutionReport("/webhook/set/" + instance, "POST", {
         webhook: {
           enabled: false,
@@ -384,10 +402,7 @@ Deno.serve(async (req) => {
       });
     }
     if (body.action === "pause") {
-      const paused = await service
-        .from("report_configs")
-        .update({ enabled: false, updated_at: new Date().toISOString() })
-        .eq("client_id", client.id);
+      const paused = await service.rpc("newvox_pause_reports", { target_owner: null, target_client: client.id, block_connection: false });
       if (paused.error) throw new Error("Não foi possível pausar a agenda.");
       return reply({ ok: true });
     }
@@ -413,18 +428,20 @@ Deno.serve(async (req) => {
     });
     if (allowed !== true)
       throw new Error("O remetente não gerencia este cliente.");
-    const hash = await digest({
-      settings: s,
-      sourceVersion: source?.version || null,
-      group: client.group_id,
-      account: client.ad_account_id,
-      owner,
-    });
-    const { data: config } = await service
+    const { data: config, error: configError } = await service
       .from("report_configs")
       .select("*")
       .eq("client_id", client.id)
       .maybeSingle();
+    if (configError) throw new Error("Não foi possível consultar a versão da agenda.");
+    const hash = await digest({
+      settings: s,
+      sourceVersion: source?.version || null,
+      configVersion: config?.version || 0,
+      group: client.group_id,
+      account: client.ad_account_id,
+      owner,
+    });
     if (body.action === "preview") {
       const result = await collectReport(
         reader(),
@@ -438,11 +455,11 @@ Deno.serve(async (req) => {
       const issues = [...(result.blockingReasons || [])];
       const { data: sender } = await service
         .from("report_connections")
-        .select("phone")
+        .select("phone,dispatch_blocked")
         .eq("user_id", owner)
         .maybeSingle();
       let senderPhone: string | null = null;
-      if (!sender)
+      if (!sender || sender.dispatch_blocked)
         issues.push(
           "O remetente precisa conectar seu WhatsApp em Meu WhatsApp.",
         );
@@ -510,6 +527,7 @@ Deno.serve(async (req) => {
         client_id: client.id,
         owner_user_id: owner,
         enabled: body.enabled === true,
+        confirmed_sender_phone: body.enabled === true ? body.previewData.senderPhone : null,
         version: (config?.version || 0) + 1,
         settings: s,
         review_required: validPreview

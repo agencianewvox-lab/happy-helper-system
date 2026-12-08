@@ -50,6 +50,7 @@ export type ReportRun = {
   error: string | null;
 };
 export type ReportBootstrap = {
+  latestRuns?: ReportRun[];
   clients: ReportClient[];
   configs: ReportConfig[];
   sources: ReportSource[];

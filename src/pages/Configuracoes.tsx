@@ -14,6 +14,8 @@ import newvoxLogo from "@/assets/newvox-logo.jpg";
 import { SystemConfigCard, type SystemConfig } from "@/components/config/SystemConfigCard";
 import { PasswordVerificationDialog } from "@/components/config/PasswordVerificationDialog";
 import { EquipeManager } from "@/components/config/EquipeManager";
+import { AutomationManager } from "@/components/config/AutomationManager";
+import { Workflow } from "lucide-react";
 
 interface PromptConfig {
   id: string;
@@ -46,7 +48,7 @@ const CATEGORY_ICONS: Record<string, typeof Brain> = {
   "Segurança": Lock,
 };
 
-type TabType = "prompts" | "system" | "equipe";
+type TabType = "prompts" | "system" | "equipe" | "automacoes";
 
 export default function Configuracoes() {
   const { isMaster, profile, loading: profileLoading } = useProfile();
@@ -64,8 +66,11 @@ export default function Configuracoes() {
   const [configSaving, setConfigSaving] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabType>(() => new URLSearchParams(window.location.search).get("aba") === "equipe" ? "equipe" : "prompts");
-  useEffect(() => { if (new URLSearchParams(search).get("aba") === "equipe") setActiveTab("equipe"); }, [search]);
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    const tab = new URLSearchParams(window.location.search).get("aba");
+    return tab === "equipe" || tab === "automacoes" ? tab : "prompts";
+  });
+  useEffect(() => { const tab = new URLSearchParams(search).get("aba"); if (tab === "equipe" || tab === "automacoes") setActiveTab(tab); }, [search]);
 
   // Password verification
   const [pendingSave, setPendingSave] = useState<{ type: "prompt" | "config"; item: any } | null>(null);
@@ -224,6 +229,9 @@ export default function Configuracoes() {
             <Users className="w-3.5 h-3.5" />
             Equipe
           </Button>
+          <Button size="sm" variant={activeTab === "automacoes" ? "default" : "outline"} onClick={() => setActiveTab("automacoes")}>
+            <Workflow /> Automações
+          </Button>
         </div>
 
         {/* PROMPTS TAB */}
@@ -307,6 +315,7 @@ export default function Configuracoes() {
 
         {/* EQUIPE TAB */}
         {activeTab === "equipe" && <EquipeManager />}
+        {activeTab === "automacoes" && <AutomationManager />}
       </main>
 
       {/* Password verification dialog */}

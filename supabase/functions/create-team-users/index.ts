@@ -18,6 +18,15 @@ Deno.serve(async (req) => {
         { status: 405, headers: authCors },
       );
     const body = await req.json();
+    if (body.action === "disable") {
+      if (!/^[0-9a-f-]{36}$/i.test(String(body.profileId || ""))) {
+        return Response.json({ error: "Identifique o membro da equipe." }, { status: 400, headers: authCors });
+      }
+      const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+      const { data, error } = await service.rpc("newvox_disable_staff", { actor_id: ctx.user.id, target_profile: body.profileId });
+      if (error) return Response.json({ error: "Não foi possível desativar este acesso. Perfis Master são protegidos." }, { status: 409, headers: authCors });
+      return Response.json(data, { headers: authCors });
+    }
     if (body.action === "update_role") {
       if (
         !/^[0-9a-f-]{36}$/i.test(String(body.profileId || "")) ||

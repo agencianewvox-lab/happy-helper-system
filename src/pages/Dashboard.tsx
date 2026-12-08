@@ -24,6 +24,7 @@ import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { managerDirectory } from "@/lib/manager-directory";
+import { useSignedClients } from "@/components/ClientContracts";
 
 const primaryMetrics = new Set(["total", "ativos", "sla", "pendencias"]);
 const searchable = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -33,6 +34,8 @@ export default function Dashboard() {
   const { grupos, allGrupos, categorias, lastUpdate, categoriaFilter, setCategoriaFilter, loading: clientsLoading, messagesLoading, hasMessageStats, error: clientsError } = useClientData();
   const { signOut } = useAuth();
   const { isAdmin, isMaster, loading: profileLoading, profile } = useProfile();
+  const signedClients = useSignedClients(isMaster);
+  const signedIds = useMemo(() => new Set(signedClients.data?.signedClients || []), [signedClients.data]);
   const [selectedGrupo, setSelectedGrupo] = useState<Grupo | null>(null);
   const [tvMode, setTvMode] = useState(false);
   const [metricFilter, setMetricFilter] = useState<string | null>(null);
@@ -330,7 +333,7 @@ export default function Dashboard() {
         {/* Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {metricFilteredGrupos.map((g) => (
-            <ClientCard key={g.id} grupo={g} onClick={setSelectedGrupo} isMaster={isMaster} messageStatsReady={hasMessageStats} />
+            <ClientCard key={g.id} grupo={g} onClick={setSelectedGrupo} isMaster={isMaster} messageStatsReady={hasMessageStats} contractSigned={signedIds.has(g.id)} />
           ))}
           {clientsLoading && metricFilteredGrupos.length === 0 && Array.from({ length: 4 }, (_, index) => (
             <div key={index} className="h-48 rounded-2xl border border-border/40 bg-card/60 animate-pulse" aria-hidden="true" />

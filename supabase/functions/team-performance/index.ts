@@ -1,3 +1,4 @@
+import { businessMinutesBetween, performanceDateRange } from "../_shared/operational-time.ts";
 import { requireStaff, authFailure } from "../_shared/staff-auth.ts";
 
 const corsHeaders = {
@@ -29,46 +30,6 @@ function matchTeamMember(contactName: string | null): string | null {
   return null;
 }
 
-function getDateRange(period: string): { start: Date; end: Date } {
-  const now = new Date();
-  const BRT_OFFSET = -3;
-  const brtNow = new Date(now.getTime() + BRT_OFFSET * 3600000);
-
-  let start: Date;
-  const end = now;
-
-  switch (period) {
-    case "today": {
-      start = new Date(brtNow);
-      start.setHours(0, 0, 0, 0);
-      start = new Date(start.getTime() - BRT_OFFSET * 3600000);
-      break;
-    }
-    case "week": {
-      start = new Date(brtNow);
-      start.setDate(start.getDate() - 7);
-      start.setHours(0, 0, 0, 0);
-      start = new Date(start.getTime() - BRT_OFFSET * 3600000);
-      break;
-    }
-    case "month": {
-      start = new Date(brtNow);
-      start.setDate(1);
-      start.setHours(0, 0, 0, 0);
-      start = new Date(start.getTime() - BRT_OFFSET * 3600000);
-      break;
-    }
-    default: {
-      start = new Date(brtNow);
-      start.setDate(start.getDate() - 7);
-      start.setHours(0, 0, 0, 0);
-      start = new Date(start.getTime() - BRT_OFFSET * 3600000);
-    }
-  }
-
-  return { start, end };
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -81,7 +42,9 @@ Deno.serve(async (req) => {
 
     const url = new URL(req.url);
     const period = url.searchParams.get("period") || "week";
-    const { start, end } = getDateRange(period);
+    const range = performanceDateRange(period, url.searchParams.get("from"), url.searchParams.get("to"));
+    if (!range) return Response.json({ error: "Período inválido. Informe as duas datas, com até 366 dias." }, { status: 400, headers: corsHeaders });
+    const { start, end } = range;
 
     // Fetch all conversations in period (paginated)
     let allConversas: any[] = [];
@@ -90,10 +53,10 @@ Deno.serve(async (req) => {
     while (true) {
       const { data, error } = await supabase
         .from("whatsapp_conversas")
-        .select("group_id, nome_contato, mensagem, created_at, direcao, telefone")
-        .gte("created_at", start.toISOString())
-        .lte("created_at", end.toISOString())
-        .order("created_at", { ascending: true })
+        .select("group_id, nome_contato, mensagem, created_at:recebido_em, direcao, telefone")
+        .gte("recebido_em", start.toISOString())
+        .lte("recebido_em", end.toISOString())
+        .order("recebido_em", { ascending: true }).order("id")
         .range(offset, offset + pageSize - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
@@ -107,7 +70,7 @@ Deno.serve(async (req) => {
       .from("pending_demand_resolutions")
       .select("resolved_by, resolved, resolved_at")
       .eq("resolved", true)
-      .gte("resolved_at", start.toISOString());
+      .gte("resolved_at", start.toISOString()).lte("resolved_at", end.toISOString());
     if (resError) throw resError;
 
     // Per-collaborator metrics
@@ -140,59 +103,6 @@ Deno.serve(async (req) => {
       if (!c.group_id) continue;
       if (!groupedConvs.has(c.group_id)) groupedConvs.set(c.group_id, []);
       groupedConvs.get(c.group_id)!.push(c);
-    }
-
-    // Count responses per collaborator & compute FRT
-    const BRT_OFFSET = -3;
-    const BIZ_START = 8;
-    const BIZ_END = 18;
-
-    function toBrt(d: Date): Date {
-      return new Date(d.getTime() + BRT_OFFSET * 60 * 60 * 1000);
-    }
-
-    function businessMinutesBetween(startD: Date, endD: Date): number {
-      const s = toBrt(startD);
-      const e = toBrt(endD);
-      if (e <= s) return 0;
-
-      const clampToBiz = (d: Date): Date => {
-        const h = d.getHours() + d.getMinutes() / 60;
-        if (h < BIZ_START) d.setHours(BIZ_START, 0, 0, 0);
-        else if (h >= BIZ_END) { d.setDate(d.getDate() + 1); d.setHours(BIZ_START, 0, 0, 0); }
-        while (d.getDay() === 0 || d.getDay() === 6) { d.setDate(d.getDate() + 1); d.setHours(BIZ_START, 0, 0, 0); }
-        return d;
-      };
-
-      const cStart = clampToBiz(new Date(s));
-      const cEnd = new Date(e);
-      if (cStart >= cEnd) return 0;
-
-      if (cStart.toDateString() === cEnd.toDateString()) {
-        const endH = Math.min(cEnd.getHours() + cEnd.getMinutes() / 60, BIZ_END);
-        const startH = cStart.getHours() + cStart.getMinutes() / 60;
-        return Math.max(0, Math.round((endH - startH) * 60));
-      }
-
-      let total = (BIZ_END - (cStart.getHours() + cStart.getMinutes() / 60)) * 60;
-      const nextDay = new Date(cStart);
-      nextDay.setDate(nextDay.getDate() + 1);
-      nextDay.setHours(BIZ_START, 0, 0, 0);
-
-      while (nextDay.toDateString() !== cEnd.toDateString()) {
-        if (nextDay.getDay() !== 0 && nextDay.getDay() !== 6) {
-          total += (BIZ_END - BIZ_START) * 60;
-        }
-        nextDay.setDate(nextDay.getDate() + 1);
-        if (total > 30 * 600) break;
-      }
-
-      if (cEnd.getDay() !== 0 && cEnd.getDay() !== 6) {
-        const endH = Math.min(cEnd.getHours() + cEnd.getMinutes() / 60, BIZ_END);
-        if (endH > BIZ_START) total += (endH - BIZ_START) * 60;
-      }
-
-      return Math.max(0, Math.round(total));
     }
 
     // Process each group for FRT per collaborator
