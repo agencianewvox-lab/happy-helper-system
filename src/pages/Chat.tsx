@@ -78,17 +78,17 @@ export default function Chat() {
           onDelete={deleteConversation}
           loading={loading}
         />
-        <div className="flex-1 flex flex-col">
-          <header className="h-12 flex items-center border-b border-border/30 px-3 gap-2">
+        <div className="flex-1 min-w-0 flex flex-col">
+          <header className="workspace-topbar h-12 flex items-center px-3 gap-2">
             <SidebarTrigger />
             <Button variant="ghost" size="icon" onClick={() => navigate("/")} className="h-8 w-8">
               <ArrowLeft className="w-4 h-4" />
             </Button>
-            <span className="text-sm font-medium text-muted-foreground">
+            <h1 className="truncate text-sm font-semibold">
               {activeConversationId
                 ? conversations.find((c) => c.id === activeConversationId)?.title || "Chat"
-                : "Selecione ou crie uma conversa"}
-            </span>
+                : "Conversa interna"}
+            </h1>
           </header>
           <ChatArea
             conversationId={activeConversationId}

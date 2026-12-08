@@ -237,7 +237,7 @@ export default function Tarefas() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-40">
+      <header className="workspace-topbar sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -246,7 +246,7 @@ export default function Tarefas() {
               </a>
               <img src={newvoxLogo} alt="New Vox" className="w-8 h-8 rounded object-cover" />
               <div>
-                <h1 className="text-lg font-bold tracking-tight">Quadro de Tarefas</h1>
+                <h1 className="text-lg font-bold tracking-tight">Tarefas</h1>
                 <p className="text-xs text-muted-foreground">
                   {isAdmin ? "Visão Administrativa" : `Tarefas de ${gestorFilter || profile?.full_name}`}
                 </p>
@@ -373,7 +373,7 @@ export default function Tarefas() {
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto px-6 py-6 space-y-6">
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6 space-y-6">
         {/* Admin: Assignee filter tabs */}
         {isAdmin && assignees.length > 0 && (
           <div className="flex items-center gap-2 flex-wrap">

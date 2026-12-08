@@ -267,7 +267,7 @@ export default function Agenda() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-40">
+      <header className="workspace-topbar sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -275,7 +275,7 @@ export default function Agenda() {
                 <ArrowLeft className="w-4 h-4" />
               </Button>
               <div>
-                <h1 className="text-lg font-bold tracking-tight">📅 Agenda Interna</h1>
+                <h1 className="text-lg font-bold tracking-tight">Agenda da equipe</h1>
                 <p className="text-xs text-muted-foreground">Organize reuniões e compromissos da equipe</p>
               </div>
             </div>
@@ -286,7 +286,7 @@ export default function Agenda() {
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto px-6 py-6">
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6">
           {/* Calendar Grid */}
           <div className="bg-card rounded-xl border border-border/40 p-4">

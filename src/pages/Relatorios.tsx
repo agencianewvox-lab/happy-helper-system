@@ -58,7 +58,13 @@ export default function Relatorios() {
   const query = useQuery({
     queryKey: key,
     enabled: !!user && !loading,
-    queryFn: () => reportsApi<ReportBootstrap>({ action: "bootstrap" }),
+    queryFn: async () => {
+      const payload = await reportsApi<ReportBootstrap>({ action: "bootstrap" });
+      if (![payload?.clients, payload?.sources, payload?.configs, payload?.runs, payload?.profiles].every(Array.isArray)) {
+        throw new Error("Não foi possível carregar a configuração dos relatórios.");
+      }
+      return payload;
+    },
     staleTime: 30000,
     refetchOnMount: true,
     refetchInterval: (q) =>
@@ -139,7 +145,7 @@ export default function Relatorios() {
           onSignOut={signOut}
         />
         <main className="flex-1 min-w-0">
-          <header className="flex justify-between items-center px-5 md:px-9 py-5 border-b border-border/60">
+          <header className="workspace-topbar flex flex-wrap gap-3 justify-between items-center px-5 md:px-9 py-5">
             <div className="flex items-center gap-3">
               <SidebarTrigger />
               <span className="text-[10px] uppercase tracking-[.2em] text-primary">

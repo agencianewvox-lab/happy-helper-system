@@ -10,10 +10,9 @@ import { TVModeButton, TVModeOverlay } from "@/components/TVMode";
 import { Grupo } from "@/types/client";
 import { Badge } from "@/components/ui/badge";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { Activity, Users, MessageSquare, AlertTriangle, TrendingUp, Timer, AlertCircle, Moon, Flame, ShieldAlert, Filter } from "lucide-react";
+import { Activity, Users, MessageSquare, AlertTriangle, TrendingUp, Timer, AlertCircle, Moon, Flame, ShieldAlert, Filter, Search, ChevronDown, ArrowUpRight } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useNavigate } from "react-router-dom";
-import newvoxLogo from "@/assets/newvox-logo.jpg";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 
@@ -26,6 +25,9 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { managerDirectory } from "@/lib/manager-directory";
 
+const primaryMetrics = new Set(["total", "ativos", "sla", "pendencias"]);
+const searchable = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const { grupos, allGrupos, categorias, lastUpdate, categoriaFilter, setCategoriaFilter, loading: clientsLoading, messagesLoading, hasMessageStats, error: clientsError } = useClientData();
@@ -36,6 +38,8 @@ export default function Dashboard() {
   const [metricFilter, setMetricFilter] = useState<string | null>(null);
   const [gestorFilterOverride, setGestorFilterOverride] = useState<string | null>(null);
   const [slaTick, setSlaTick] = useState(0);
+  const [clientSearch, setClientSearch] = useState("");
+  const [showMetrics, setShowMetrics] = useState(false);
 
   useEffect(() => {
     const interval = setInterval(() => setSlaTick((value) => value + 1), 60000);
@@ -159,6 +163,8 @@ export default function Dashboard() {
         default: break;
       }
     }
+    const term = searchable(clientSearch);
+    if (term) result = result.filter(group => searchable(group.nome).includes(term));
     // Sort: Priority máxima first, then SLA violated, then rest
     return [...result].sort((a, b) => {
       const aSla = getGroupSlaStatus(a);
@@ -171,7 +177,7 @@ export default function Dashboard() {
       if (aSla.violated && bSla.violated) return bSla.delayMinutes - aSla.delayMinutes;
       return 0;
     });
-  }, [roleGrupos, metricFilter, slaTick]);
+  }, [roleGrupos, metricFilter, slaTick, clientSearch]);
 
   const metricLabels: Record<string, string> = {
     total: "Total Grupos",
@@ -192,29 +198,24 @@ export default function Dashboard() {
   }
 
   return (
-    <SidebarProvider defaultOpen={false}>
+    <SidebarProvider>
       <div className="min-h-screen flex w-full bg-background">
         <DashboardSidebar isAdmin={isAdmin} isMaster={isMaster} onSignOut={signOut} />
-        <div className="flex-1 flex flex-col">
+        <div className="flex-1 min-w-0 flex flex-col">
           {/* Header */}
-          <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-40">
+          <header className="workspace-topbar sticky top-0 z-40">
             <div className="max-w-[1600px] mx-auto px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center min-w-0 gap-3">
                   <SidebarTrigger className="text-muted-foreground" />
-                  <img src={newvoxLogo} alt="New Vox" className="w-8 h-8 rounded object-cover" />
                   <div>
-                    <h1 className="text-lg font-bold tracking-tight">Bem-vindo de volta, {profile?.full_name || "Usuário"}</h1>
+                    <p className="text-sm font-semibold">Início</p>
                     <p className="text-xs text-muted-foreground">
                       Última atualização: {lastUpdate.toLocaleTimeString("pt-BR")}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    {messagesLoading ? "Sincronizando em segundo plano" : "AO VIVO"}
-                  </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <TVModeButton onClick={() => setTvMode(true)} />
                   {isMaster && <ArchivedClients />}
                   <AddClientDialog />
@@ -225,9 +226,17 @@ export default function Dashboard() {
           </header>
 
           <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6 space-y-6 w-full">
-            <div className="workspace-page-heading"><span className="login-section-number">VISÃO GERAL / RELACIONAMENTO</span><h2>Seu próximo passo começa aqui.</h2><p>Acompanhe clientes, organize prioridades e mantenha o time na mesma direção.</p></div>
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-11 gap-4">
+            <section className="portfolio-hero">
+              <div className="portfolio-hero-content">
+                <p className="portfolio-kicker"><span /> Visão da carteira</p>
+                <h1>Operação de clientes</h1>
+                <p>Olá, {profile?.full_name?.trim().split(/\s+/)[0] || "time"}. Acompanhe a atividade dos grupos e os clientes que precisam de atenção.</p>
+                <a href="#carteira" className="portfolio-jump">Ver carteira <ArrowUpRight size={16} /></a>
+              </div>
+              <div className="portfolio-snapshot"><Users size={22} aria-hidden="true" /><strong>{clientsLoading && !roleAllGrupos.length ? "—" : stats.total}</strong><span>Grupos na visão atual</span></div>
+            </section>
+        <section aria-label="Indicadores da carteira" className="space-y-3">
+        <div id="portfolio-metrics" className="portfolio-metrics">
           {[
             { key: "total", label: "Total Grupos", desc: "Todos os grupos cadastrados", value: stats.total, icon: Users, color: "text-primary" },
             { key: "totalMsgs", label: "Mensagens Hoje", desc: "Total de mensagens do dia", value: stats.totalMsgsHoje, icon: MessageSquare, color: "text-emerald-500" },
@@ -240,7 +249,9 @@ export default function Dashboard() {
             { key: "dengue", label: "Sem interação há 48h", desc: "Conferir rotina e contexto do cliente", value: stats.dengue, icon: Flame, color: "text-red-600" },
             { key: "sla", label: "SLA Violado", desc: "Equipe sem responder há +30min", value: stats.slaViolations, icon: AlertCircle, color: "text-red-500" },
             { key: "priority", label: "Prioridade Máxima", desc: "Clientes em estado crítico combinado", value: stats.priorityCount, icon: ShieldAlert, color: "text-red-600" },
-          ].map(({ key, label, desc, value, icon: Icon, color }) => (
+          ].sort((a, b) => Number(primaryMetrics.has(b.key)) - Number(primaryMetrics.has(a.key)))
+            .filter(item => showMetrics || primaryMetrics.has(item.key) || item.key === metricFilter)
+            .map(({ key, label, desc, value, icon: Icon, color }) => (
             <button
               key={key}
               onClick={() => {
@@ -250,27 +261,28 @@ export default function Dashboard() {
                   setMetricFilter(metricFilter === key ? null : key);
                 }
               }}
-              className={cn(
-                "bg-card/60 border rounded-lg p-4 flex items-center gap-3 transition-all text-left w-full",
-                "hover:border-primary/40 hover:bg-card/80 cursor-pointer",
-                metricFilter === key
-                  ? "border-primary ring-1 ring-primary/30 bg-card"
-                  : "border-border/30"
-              )}
+              className={cn("portfolio-metric", metricFilter === key && "portfolio-metric-selected")}
+              aria-pressed={key === "pendencias" ? undefined : metricFilter === key}
               title={desc}
             >
-              <Icon className={`w-7 h-7 ${color}`} />
-              <div>
-                <p className="text-xl font-black">{!hasMessageStats && key !== "total" ? "—" : value}</p>
-                <p className="text-[10px] text-muted-foreground">{label}</p>
-                <p className="text-[9px] text-muted-foreground/60">{desc}</p>
-              </div>
+              <span className="portfolio-metric-heading"><Icon size={17} className={color} aria-hidden="true" />{label}</span>
+              <strong>{!hasMessageStats && key !== "total" ? "—" : value}</strong>
+              <small>{desc}</small>
             </button>
           ))}
         </div>
+        <button type="button" className="portfolio-more" aria-expanded={showMetrics} aria-controls="portfolio-metrics" onClick={() => setShowMetrics(value => !value)}>
+          {showMetrics ? "Recolher indicadores" : "Ver todos os indicadores"} <ChevronDown size={15} className={cn(showMetrics && "rotate-180")} />
+        </button>
+        </section>
 
         {/* Filters + Birthday Alerts */}
-        <div className="flex items-center justify-between flex-wrap gap-3">
+        <section id="carteira" className="portfolio-toolbar">
+          <div className="portfolio-toolbar-heading">
+            <div><h2>Carteira de clientes</h2><p aria-live="polite">{messagesLoading ? "Atualizando mensagens…" : `${metricFilteredGrupos.length} grupo${metricFilteredGrupos.length !== 1 ? "s" : ""}`}</p></div>
+            <label className="portfolio-search"><Search size={18} aria-hidden="true" /><input aria-label="Buscar cliente" placeholder="Buscar cliente" value={clientSearch} onChange={event => setClientSearch(event.target.value)} /></label>
+          </div>
+          <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-3 flex-wrap">
             <DashboardFilters
               categorias={categorias}
@@ -308,11 +320,9 @@ export default function Dashboard() {
                 {metricLabels[metricFilter]} ✕
               </Badge>
             )}
-            <Badge variant="secondary" className="text-xs">
-              {metricFilteredGrupos.length} grupo{metricFilteredGrupos.length !== 1 ? "s" : ""}
-            </Badge>
           </div>
         </div>
+        </section>
 
         {/* Birthday Alerts for Admins */}
         {isAdmin && <BirthdayAlerts />}
@@ -327,7 +337,7 @@ export default function Dashboard() {
           ))}
           {!clientsLoading && metricFilteredGrupos.length === 0 && (
             <p className="col-span-full text-center text-muted-foreground py-12">
-              {clientsError ? "Não foi possível carregar os clientes. Reabra o painel para tentar novamente." : "Nenhum grupo encontrado."}
+              {clientsError ? "Não foi possível carregar os clientes. Reabra o painel para tentar novamente." : clientSearch.trim() ? "Nenhum cliente corresponde à busca." : "Nenhum grupo encontrado."}
             </p>
           )}
         </div>

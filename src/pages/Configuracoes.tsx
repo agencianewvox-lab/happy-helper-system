@@ -161,7 +161,7 @@ export default function Configuracoes() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-40">
+      <header className="workspace-topbar sticky top-0 z-40">
         <div className="max-w-[1200px] mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -193,7 +193,7 @@ export default function Configuracoes() {
         </div>
       </header>
 
-      <main className="max-w-[1200px] mx-auto px-6 py-6">
+      <main className="max-w-[1200px] mx-auto px-4 sm:px-8 py-6">
         {/* Top-level tabs: Prompts vs System */}
         <div className="flex flex-wrap gap-2 mb-6">
           <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={() => navigate('/configuracoes/minha-conta')}><Lock className="w-3.5 h-3.5" />Minha conta e senha</Button>

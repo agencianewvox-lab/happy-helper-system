@@ -267,8 +267,8 @@ export default function NpsReal() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">NPS Real</h1>
+      <div className="workspace-page-heading workspace-section-header">
+        <h1 className="text-foreground">NPS Real</h1>
         <p className="text-muted-foreground text-sm">Satisfação declarada pelo cliente, sem inferência de IA.</p>
         <p className="text-muted-foreground text-xs mt-2">Última resposta válida de cada cliente dentro do período e filtros. NPS = % de promotores (9–10) menos % de detratores (0–6); notas 7–8 são neutras. O histórico completo permanece preservado.</p>
         <label className="flex items-center gap-3 text-sm mt-4">Período de análise<select aria-label="Período do NPS" className="rounded-lg border bg-background p-2" value={period} onChange={e => setPeriod(e.target.value)}><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="all">Todo o histórico</option></select></label>

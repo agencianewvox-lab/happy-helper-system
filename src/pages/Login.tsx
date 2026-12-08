@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Loader2, Layers3, MessageSquare, ChartNoAxesCombined } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Loader2 } from "lucide-react";
 import newvoxLogo from "@/assets/newvox-logo.jpg";
 import { ThemePreference } from "@/components/ThemePreference";
 
@@ -53,26 +53,20 @@ export default function Login() {
   if (!authLoading && user) return <Navigate to="/" replace />;
   return (
     <main className="login-shell">
-      <section className="login-story" aria-label="New Vox — espaço de trabalho">
-        <a href="/login" className="brand-lockup" aria-label="New Vox, início"><img src={newvoxLogo} alt="" /><span>new vox<span className="brand-caption">WORKSPACE</span></span></a>
+      <section className="login-story" aria-label="New Vox, painel de controle">
+        <a href="/login" className="brand-lockup" aria-label="New Vox, início"><img src={newvoxLogo} alt="" /><span>New Vox<span className="brand-caption">PAINEL DE CONTROLE</span></span></a>
+        <div className="login-orbit" aria-hidden="true"><span /><span /><span /><span /></div>
         <div className="login-editorial">
-          <p className="eyebrow"><span /> PESSOAS. RELACIONAMENTOS. RESULTADOS.</p>
-          <h1>Uma visão clara.<br />Um time <em>conectado.</em></h1>
-          <p className="login-description">O cuidado com cada cliente começa aqui. Sua operação, suas conversas e os próximos passos, no mesmo lugar.</p>
-          <div className="workspace-illustration" aria-hidden="true">
-            <div className="illustration-heading"><span>NEW VOX / OPERAÇÃO</span><span className="illustration-dot" /></div>
-            <div className="illustration-core"><Layers3 size={25} /><div><strong>Clareza para avançar</strong><span>Do primeiro contato à próxima conquista</span></div></div>
-            <div className="illustration-flow"><span><MessageSquare size={16} /> Relacionamento</span><i /><span><ChartNoAxesCombined size={16} /> Evolução</span></div>
-          </div>
+          <h1>Visão clara de <em>cada cliente.</em></h1>
+          <p className="login-description">Acompanhe a carteira, organize as prioridades da equipe e consulte os resultados dos clientes.</p>
         </div>
-        <footer className="login-story-footer"><span>Feito para quem faz acontecer.</span><span>NEW VOX © {new Date().getFullYear()}</span></footer>
+        <footer className="login-story-footer"><span>New Vox © {new Date().getFullYear()}</span></footer>
       </section>
       <section className="login-access" aria-labelledby="login-title">
         <div className="login-access-top"><LockKeyhole size={14} /> Ambiente exclusivo do time <ThemePreference compact /></div>
         <div className="login-form-wrap">
-          <span className="login-section-number">{mode === "login" ? "01 / ACESSO AO WORKSPACE" : "02 / RECUPERAR ACESSO"}</span>
-          <h2 id="login-title">{mode === "login" ? "Bom ter você aqui." : "Vamos recuperar seu acesso."}</h2>
-          <p className="login-intro">{mode === "login" ? "Entre com sua conta para acompanhar o que importa e dar continuidade ao seu dia." : "Informe seu e-mail de acesso. Se houver uma conta vinculada, você receberá um link para criar uma nova senha."}</p>
+          <h2 id="login-title">{mode === "login" ? "Acesse seu painel" : "Recupere seu acesso"}</h2>
+          <p className="login-intro">{mode === "login" ? "Entre com o e-mail cadastrado pela New Vox." : "Informe seu e-mail de acesso. Se houver uma conta vinculada, você receberá um link para criar uma nova senha."}</p>
           <form onSubmit={mode === "login" ? handleLogin : handleResetRequest} className="space-y-5" aria-busy={loading}>
             <div className="space-y-2"><Label htmlFor="email">E-mail de acesso</Label><Input id="email" type="email" autoComplete="username" placeholder="Seu e-mail de acesso" value={email} onChange={e => setEmail(e.target.value)} required disabled={loading} className="login-input" /></div>
             {mode === "login" && <>

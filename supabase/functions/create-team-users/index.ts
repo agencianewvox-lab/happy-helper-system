@@ -21,7 +21,7 @@ Deno.serve(async (req) => {
     if (body.action === "update_role") {
       if (
         !/^[0-9a-f-]{36}$/i.test(String(body.profileId || "")) ||
-        !["admin", "gestor", "social_media"].includes(body.role) ||
+        !["admin", "gestor"].includes(body.role) ||
         !["admin", "gestor", "social_media"].includes(body.expectedRole)
       )
         return Response.json(
@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
         .toLowerCase();
     const password = String(body.password || ""),
       role = body.role;
-    if (!validTeamInput(body))
+    if (!validTeamInput(body) || !["admin", "gestor"].includes(role))
       return Response.json(
         {
           error:

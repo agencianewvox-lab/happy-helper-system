@@ -24,7 +24,7 @@ export function EquipeManager() {
     name: "",
     email: "",
     password: "",
-    role: "social_media",
+    role: "gestor",
   });
   const [submitting, setSubmitting] = useState(false);
   const createPerson = async (event: React.FormEvent) => {
@@ -33,7 +33,7 @@ export function EquipeManager() {
     if (
       form.role === "admin" &&
       !window.confirm(
-        "Criar ADM? Essa pessoa poderá acessar todos os clientes, conversas, contratado, cofre de acessos, anúncios, relatórios, Social Media e reuniões. Não será Master e não poderá criar usuários ou alterar perfis.",
+        "Criar ADM? Essa pessoa poderá acessar todos os clientes, conversas, contratado, cofre de acessos, anúncios e relatórios. Não será Master e não poderá criar usuários ou alterar perfis.",
       )
     )
       return;
@@ -48,14 +48,12 @@ export function EquipeManager() {
           data?.error ||
             "Não foi possível criar o acesso. Confira o e-mail e a senha.",
         );
-      setForm({ name: "", email: "", password: "", role: "social_media" });
+      setForm({ name: "", email: "", password: "", role: "gestor" });
       setCreating(false);
       toast.success(
         form.role === "admin"
           ? "ADM criado com acesso à carteira completa. Nenhum vínculo individual é necessário."
-          : form.role === "gestor"
-            ? "Gestor criado. Atribua os clientes na ficha de cada cliente."
-            : "Acesso criado. Agora atribua os clientes em Social Media → Equipe.",
+          : "Gestor criado. Atribua os clientes na ficha de cada cliente.",
       );
       await fetch();
     } catch (error) {
@@ -97,7 +95,7 @@ export function EquipeManager() {
         : "O acesso global de ADM será removido, caso exista. Valerão os clientes e permissões do perfil escolhido.";
     if (
       !window.confirm(
-        `Alterar o perfil de ${p.full_name} para ${role === "admin" ? "ADM" : role === "gestor" ? "Gestor" : "Social Media"}? ${detail} Sessões da extensão deverão ser autorizadas novamente.`,
+        `Alterar o perfil de ${p.full_name} para ${role === "admin" ? "ADM" : role === "gestor" ? "Gestor" : "Acesso legado"}? ${detail}`,
       )
     )
       return;
@@ -190,7 +188,7 @@ export function EquipeManager() {
         <div>
           <h2 className="text-lg font-semibold">Equipe e acessos</h2>
           <p className="text-sm text-muted-foreground">
-            Defina o perfil: ADM acessa toda a carteira; gestores e Social Media
+            ADM acessa toda a carteira. Gestores
             recebem clientes específicos.
           </p>
         </div>
@@ -251,9 +249,6 @@ export function EquipeManager() {
                   value={form.role}
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
                 >
-                  <option value="social_media">
-                    Social Media — apenas área social e Minha conta
-                  </option>
                   <option value="gestor">
                     Gestor — operação da própria carteira
                   </option>
@@ -265,9 +260,7 @@ export function EquipeManager() {
               <p className="text-xs text-muted-foreground">
                 {form.role === "admin"
                   ? "ADM acessa todos os clientes e informações operacionais, incluindo conversas e cofre de acessos. O Master continua responsável por criar usuários e alterar permissões."
-                  : form.role === "gestor"
-                    ? "Atribua os clientes ao gestor na ficha de cada cliente. Sem atribuição, a carteira ficará vazia."
-                    : "Nenhum cliente é liberado automaticamente. Em Social Media → Equipe, atribua clientes e permissões de aprovação, conexão e publicação."}{" "}
+                  : "Atribua os clientes ao gestor na ficha de cada cliente. Sem atribuição, a carteira ficará vazia."}{" "}
                 Não é enviado convite por e-mail.
               </p>
               <Button type="submit" disabled={submitting}>
@@ -277,14 +270,6 @@ export function EquipeManager() {
           </CardContent>
         </Card>
       )}
-      <Button
-        variant="outline"
-        onClick={() => {
-          window.location.href = "/social?aba=team";
-        }}
-      >
-        Definir clientes e permissões da Social Media
-      </Button>
       <div className="text-xs text-muted-foreground mb-2">
         Cadastre o telefone no formato internacional (só dígitos):{" "}
         <span className="font-mono">DDI + DDD + número</span> — ex:{" "}
@@ -311,7 +296,7 @@ export function EquipeManager() {
                 {!p.is_master && (
                   <Badge variant="outline" className="text-[10px]">
                     {p.role === "social_media"
-                      ? "Social Media"
+                      ? "Acesso legado"
                       : p.role === "admin"
                         ? "ADM · todos os clientes"
                         : "Gestor"}
@@ -338,9 +323,7 @@ export function EquipeManager() {
                       <option value="gestor">
                         Gestor — carteira atribuída
                       </option>
-                      <option value="social_media">
-                        Social Media — clientes atribuídos
-                      </option>
+                      {p.role === "social_media" && <option value="social_media" disabled>Acesso legado · somente Minha conta</option>}
                       <option value="admin">ADM — toda a carteira</option>
                     </select>
                   </label>

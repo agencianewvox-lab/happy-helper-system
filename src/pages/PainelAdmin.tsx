@@ -69,8 +69,8 @@ export default function PainelAdmin() {
     <SidebarProvider>
       <div className="min-h-screen flex w-full bg-background">
         <DashboardSidebar isAdmin={isAdmin} isMaster={isMaster} onSignOut={signOut} />
-        <main className="flex-1 p-6 overflow-auto">
-          <div className="flex items-center gap-3 mb-6">
+        <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-auto">
+          <div className="workspace-page-heading workspace-section-header flex items-center gap-3 mb-6">
             <SidebarTrigger />
             <div>
               <h1 className="text-2xl font-bold flex items-center gap-2">

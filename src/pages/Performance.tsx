@@ -163,6 +163,9 @@ export default function Performance() {
         });
         if (!resp.ok) throw new Error("Erro ao buscar dados");
         const data = await resp.json();
+        if (!data?.global || !Array.isArray(data.collaborators) || !Array.isArray(data.sentiment_evolution)) {
+          throw new Error("Resposta incompleta dos indicadores da equipe.");
+        }
         teamDataCache.current[cacheKey] = { data, ts: Date.now() };
         setTeamData(data);
       } catch (err) {
@@ -245,17 +248,17 @@ export default function Performance() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-40">
+      <header className="workspace-topbar sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-6 py-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3">
               <img src={newvoxLogo} alt="New Vox" className="w-8 h-8 rounded object-cover" />
               <div>
-                <h1 className="text-lg font-bold tracking-tight">Central de Performance</h1>
+                <h1 className="text-lg font-bold tracking-tight">Performance da carteira</h1>
                 <p className="text-xs text-muted-foreground">Métricas detalhadas por responsável</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3">
               {/* Gestor Selector */}
               {isAdmin && (
                 <Select value={selectedGestor} onValueChange={setSelectedGestor}>
@@ -272,7 +275,7 @@ export default function Performance() {
               )}
 
               {/* Period Selector */}
-              <div className="flex items-center gap-1">
+              <div className="flex max-w-full flex-wrap items-center gap-1">
                 {(["today", "week", "month", "quarter"] as Period[]).map((p) => (
                   <Button
                     key={p}
@@ -321,7 +324,7 @@ export default function Performance() {
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto px-6 py-6 space-y-8">
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-8 py-6 space-y-8">
 
         {/* ═══════════ SCORECARD (Notas 1-10) ═══════════ */}
         <div>
